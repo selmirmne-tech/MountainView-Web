@@ -9,6 +9,9 @@ export const root = () => rootRestoran();
 export const rootRestoran = () =>
   ref(db, N.ROOT_RESTORAN);
 
+export const voiceUsageRef = () =>
+  child(rootRestoran(), N.VOICE_USAGE);
+
 // MENU
 export const menuRestoran = () =>
   child(rootRestoran(), N.MENU_RESTORAN);
@@ -24,6 +27,12 @@ export const menuData = () =>
 
 export const menuDrinkItems = () =>
   child(menuRestoran(), N.MENU_PODACI_PICE);
+
+export const menuShowFood = () =>
+  child(menuRestoran(), N.MENU_SHOW_FOOD);
+
+export const menuShowDrinks = () =>
+  child(menuRestoran(), N.MENU_SHOW_DRINKS);
 
 export const menuDrinkItem = (menuItemId) =>
   child(menuDrinkItems(), String(menuItemId));
@@ -83,6 +92,12 @@ export const ordersRestoran = () =>
 
 export const orderRef = (orderId) =>
   child(ordersRestoran(), orderId);
+
+export const orderFoodPreparation = (orderId) =>
+  child(orderRef(orderId), N.ORDER_PREPARATION_FOOD);
+
+export const orderDrinkPreparation = (orderId) =>
+  child(orderRef(orderId), N.ORDER_PREPARATION_DRINKS);
 
 // COMPLETE
 export const completeOrdersRestoran = () =>

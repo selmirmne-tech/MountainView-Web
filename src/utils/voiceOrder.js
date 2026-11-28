@@ -17,6 +17,15 @@ addNumber(7, ["sedam", "seven"]);
 addNumber(8, ["osam", "eight"]);
 addNumber(9, ["devet", "nine"]);
 addNumber(10, ["deset", "ten"]);
+addNumber(11, ["jedanaest", "eleven"]);
+addNumber(12, ["dvanaest", "twelve"]);
+addNumber(13, ["trinaest", "thirteen"]);
+addNumber(14, ["cetrnaest", "fourteen"]);
+addNumber(15, ["petnaest", "fifteen"]);
+addNumber(16, ["sesnaest", "sixteen"]);
+addNumber(17, ["sedamnaest", "seventeen"]);
+addNumber(18, ["osamnaest", "eighteen"]);
+addNumber(19, ["devetnaest", "nineteen"]);
 const TENS = new Map([["dvadeset", 20], ["trideset", 30], ["cetrdeset", 40], ["pedeset", 50], ["sezdeset", 60], ["sedamdeset", 70], ["osamdeset", 80], ["devedeset", 90]]);
 const IGNORED = new Set([
   "i", "and", "plus", "pa", "te", "molim", "please", "daj", "dajte", "dodaj", "dodajte", "zelim", "hocu", "moze", "poruci", "porucite",
@@ -97,8 +106,10 @@ function tokens(text) {
   for (let i = 0; i < raw.length; i += 1) {
     const part = raw[i];
     if (TENS.has(part)) {
-      const next = NUMBER_WORDS.get(raw[i + 1]);
-      if (next && Number(next) < 10) { expanded.push(String(TENS.get(part) + Number(next))); i += 1; continue; }
+      let nextIndex = i + 1;
+      if (["i", "and"].includes(raw[nextIndex])) nextIndex += 1;
+      const next = NUMBER_WORDS.get(raw[nextIndex]);
+      if (next && Number(next) > 0 && Number(next) < 10) { expanded.push(String(TENS.get(part) + Number(next))); i = nextIndex; continue; }
       expanded.push(String(TENS.get(part))); continue;
     }
     let fused = false;
@@ -129,19 +140,39 @@ function isMeasure(value) { return MEASURE_TOKEN.test(value); }
 
 function appearsInMenu(value, words) {
   for (const word of words) {
-    if (word === value || word.includes(value) || value.includes(word) || similarity(value, word) >= 0.80) return true;
+    if (word === value || similarity(value, word) >= 0.90) return true;
+    if (value.length >= 5 && (word.includes(value) || value.includes(word))) return true;
   }
   return false;
 }
 
 function dynamicConnectors(source, menu) {
   const skip = new Set();
+  const menuWords = new Set(menu.flatMap((item) => coreTokens(item?.name || "")));
   source.forEach((token, index) => {
     const value = token.value;
-    // Only treat as dynamic connector if it's explicitly a container word or count word
     if (CONTAINER_WORDS.has(value) || COUNT_WORDS.has(value)) {
       skip.add(index);
+      return;
     }
+    // Unknown filler words can sit between a number and an item name ("dva pom pavlaka").
+    // Keep the word when it is itself present in a menu title.
+    if (!value || IGNORED.has(value) || appearsInMenu(value, menuWords)) return;
+    let quantityBefore = false; let quantityAfter = false;
+    let menuBefore = false; let menuAfter = false;
+    for (let distance = 1; distance <= 2; distance += 1) {
+      const before = source[index - distance]?.value;
+      const after = source[index + distance]?.value;
+      if (before != null) {
+        quantityBefore ||= isNumber(before) && !isMeasure(before) && Number(before) <= 99;
+        menuBefore ||= appearsInMenu(before, menuWords);
+      }
+      if (after != null) {
+        quantityAfter ||= isNumber(after) && !isMeasure(after) && Number(after) <= 99;
+        menuAfter ||= appearsInMenu(after, menuWords);
+      }
+    }
+    if ((quantityBefore && menuAfter) || (menuBefore && quantityAfter)) skip.add(index);
   });
   return skip;
 }
@@ -173,7 +204,7 @@ function titlePositions(source, itemName, dynamicSkip) {
         if (["pizza", "pica"].includes(canonical(value))
             && !["pizza", "pica"].includes(canonical(title[titleIndex]))) { sourceIndex += 1; continue; }
         const heard = canonical(value); const wanted = canonical(title[titleIndex]);
-        if (!(heard === wanted || (!(isNumber(heard) || isMeasure(heard)) && suggestionSimilarity(heard, wanted) >= 0.80))) break;
+        if (!(heard === wanted || (!(isNumber(heard) || isMeasure(heard)) && suggestionSimilarity(heard, wanted) >= 0.72))) break;
         positions.push(sourceIndex);
         titleIndex += 1;
         sourceIndex += 1;
@@ -217,8 +248,8 @@ export function similarity(a, b) {
 }
 
 function suggestionSimilarity(a, b) {
-  const spokenKey = canonical(a).replace(/k/g, "c").replace(/qu/g, "c").replace(/ph/g, "f").replace(/w/g, "v").replace(/(.)\1+/g, "$1");
-  const menuKey = canonical(b).replace(/k/g, "c").replace(/qu/g, "c").replace(/ph/g, "f").replace(/w/g, "v").replace(/(.)\1+/g, "$1");
+  const spokenKey = canonical(a).replace(/k/g, "c").replace(/z/g, "c").replace(/qu/g, "c").replace(/ph/g, "f").replace(/w/g, "v").replace(/(.)\1+/g, "$1");
+  const menuKey = canonical(b).replace(/k/g, "c").replace(/z/g, "c").replace(/qu/g, "c").replace(/ph/g, "f").replace(/w/g, "v").replace(/(.)\1+/g, "$1");
   return Math.max(similarity(a, b), similarity(spokenKey, menuKey));
 }
 
@@ -230,7 +261,7 @@ function matchTokenLists(heard, wanted, threshold = 0.72) {
     let best = -1; let bestScore = 0;
     wanted.forEach((candidate, index) => {
       if (used.has(index)) return;
-      const score = similarity(token, candidate);
+      const score = suggestionSimilarity(token, candidate);
       if (score > bestScore) { best = index; bestScore = score; }
     });
     if (best < 0 || bestScore < threshold) return null;
@@ -239,8 +270,61 @@ function matchTokenLists(heard, wanted, threshold = 0.72) {
   return total / Math.max(heard.length, 1);
 }
 
+function nearestTitlePositions(options, span) {
+  if (!options.length) return [];
+  let best = options[0];
+  let bestDistance = Infinity;
+  for (const positions of options) {
+    const indexes = [...positions];
+    if (!indexes.length) continue;
+    const start = Math.min(...indexes);
+    const end = Math.max(...indexes);
+    const distance = end < span.start ? span.start - end : start > span.end ? start - span.end : 0;
+    if (distance < bestDistance) { best = positions; bestDistance = distance; }
+  }
+  return [best];
+}
+
+function likelyPrefixForNextItem(source, quantityIndex, itemBounds, otherSpans) {
+  const nextItem = otherSpans
+    .filter((entry) => entry.start > quantityIndex)
+    .sort((a, b) => a.start - b.start)[0];
+  if (!nextItem || nextItem.start - quantityIndex > 2) return false;
+  const hasConnectorBeforeQuantity = source
+    .slice(itemBounds.end + 1, quantityIndex)
+    .some((entry) => CONNECTORS.has(entry.value));
+  if (hasConnectorBeforeQuantity) return true;
+  const hasCountMarkerAfterQuantity = source
+    .slice(quantityIndex + 1, nextItem.start)
+    .some((entry) => COUNT_WORDS.has(entry.value));
+  if (hasCountMarkerAfterQuantity) return false;
+  const distanceFromCurrent = quantityIndex - itemBounds.end;
+  const distanceToNext = nextItem.start - quantityIndex;
+  return distanceToNext <= distanceFromCurrent;
+}
+
+function immediateQuantityIndex(source, from, to, direction, used, dynamicSkip) {
+  for (let index = from; direction < 0 ? index >= to : index <= to; index += direction) {
+    if (used.has(index)) break;
+    if (dynamicSkip.has(index)) continue;
+    const value = source[index].value;
+    if (CONNECTORS.has(value) || COUNT_WORDS.has(value) || CONTAINER_WORDS.has(value)) continue;
+    if (isNumber(value) && !isMeasure(value) && Number(value) >= 1 && Number(value) <= 99) return index;
+    break;
+  }
+  return null;
+}
+
+function hasNearbyCountMarker(source, numberIndex) {
+  for (let index = Math.max(0, numberIndex - 2); index <= Math.min(source.length - 1, numberIndex + 2); index += 1) {
+    if (index !== numberIndex && (COUNT_WORDS.has(source[index].value) || CONTAINER_WORDS.has(source[index].value))) return true;
+  }
+  return false;
+}
+
 function quantityFor(source, span, item, dynamicSkip, allSpans = [span], used = new Set()) {
-  const ownTitle = new Set(titlePositions(source, item.name, dynamicSkip).flatMap((set) => [...set]));
+  const titleOptions = titlePositions(source, item.name, dynamicSkip);
+  const ownTitle = new Set(nearestTitlePositions(titleOptions, span).flatMap((set) => [...set]));
   const titleIndexes = [...ownTitle];
   const bounds = titleIndexes.length ? { start: Math.min(...titleIndexes), end: Math.max(...titleIndexes) } : span;
 
@@ -250,44 +334,39 @@ function quantityFor(source, span, item, dynamicSkip, allSpans = [span], used = 
   const nextSpans = otherSpans.filter(s => s.start > bounds.end).sort((a, b) => a.start - b.start);
   const minBoundary = prevSpans.length ? prevSpans[0].end + 1 : 0;
   const maxBoundary = nextSpans.length ? nextSpans[0].start - 1 : source.length - 1;
+  const blockedForCurrent = new Set();
 
-  // 1. Check for immediate prefix quantity: e.g. "2 kifle", "dvije telece corbe"
-  // If there is a number between minBoundary and bounds.start, it is naturally a prefix quantity for this item!
-  for (let i = bounds.start - 1; i >= Math.max(minBoundary, bounds.start - 3); i -= 1) {
-    if (used.has(i)) break;
-    const valStr = source[i].value;
-    if (CONNECTORS.has(valStr) || COUNT_WORDS.has(valStr) || CONTAINER_WORDS.has(valStr)) continue;
-    if (isNumber(valStr) && !isMeasure(valStr)) {
-      const val = Number(valStr);
-      if (val >= 1 && val <= 99) {
-        used.add(i);
-        return { index: i, value: val };
-      }
-    }
-    break;
+  const prefixIndex = immediateQuantityIndex(source, bounds.start - 1,
+    Math.max(minBoundary, bounds.start - 3), -1, used, dynamicSkip);
+  let suffixIndex = immediateQuantityIndex(source, bounds.end + 1,
+    Math.min(maxBoundary, bounds.end + 2), 1, used, dynamicSkip);
+  if (suffixIndex != null && likelyPrefixForNextItem(source, suffixIndex, bounds, otherSpans)) {
+    blockedForCurrent.add(suffixIndex);
+    suffixIndex = null;
   }
 
-  // 2. Check for immediate suffix quantity: e.g. "kifle 2", "feferone 3", "teleca corba 2"
-  // Only valid if between bounds.end and maxBoundary
-  for (let i = bounds.end + 1; i <= Math.min(maxBoundary, bounds.end + 2); i += 1) {
-    if (used.has(i)) break;
-    const valStr = source[i].value;
-    if (CONNECTORS.has(valStr) || COUNT_WORDS.has(valStr)) continue;
-    if (isNumber(valStr) && !isMeasure(valStr)) {
-      const val = Number(valStr);
-      if (val >= 1 && val <= 99) {
-        used.add(i);
-        return { index: i, value: val };
+  if (prefixIndex != null || suffixIndex != null) {
+    let selectedIndex = prefixIndex ?? suffixIndex;
+    if (prefixIndex != null && suffixIndex != null) {
+      const prefixMarked = hasNearbyCountMarker(source, prefixIndex);
+      const suffixMarked = hasNearbyCountMarker(source, suffixIndex);
+      if (prefixMarked !== suffixMarked) selectedIndex = prefixMarked ? prefixIndex : suffixIndex;
+      else {
+        const prefixDistance = bounds.start - prefixIndex;
+        const suffixDistance = suffixIndex - bounds.end;
+        selectedIndex = suffixDistance < prefixDistance ? suffixIndex : prefixIndex;
       }
     }
-    break;
+    used.add(selectedIndex);
+    return { index: selectedIndex, value: Number(source[selectedIndex].value) };
   }
 
   // 3. Fallback search within [minBoundary, maxBoundary]
   let selected = null; let bestDistance = Infinity;
   for (let index = minBoundary; index <= maxBoundary; index += 1) {
     const entry = source[index];
-    if (used.has(index) || ownTitle.has(index) || !isNumber(entry.value) || isMeasure(entry.value)) continue;
+    if (used.has(index) || blockedForCurrent.has(index) || ownTitle.has(index)
+        || !isNumber(entry.value) || isMeasure(entry.value)) continue;
     const distance = index < bounds.start ? bounds.start - index : index > bounds.end ? index - bounds.end : 0;
     if (distance === 0 || distance > 3) continue;
 
@@ -359,7 +438,7 @@ export function resolveVoiceOrder(transcript, menu) {
   }
 
   if (heard.length === 1) {
-    const candidates = menu.map((item) => ({ item, score: matchTokenLists([heard[0].value], coreTokens(item.name), 0.80) }))
+    const candidates = menu.map((item) => ({ item, score: matchTokenLists([heard[0].value], coreTokens(item.name), 0.72) }))
       .filter((entry) => entry.score !== null)
       .sort((a, b) => b.score - a.score);
     if (candidates.length === 1) {
@@ -400,7 +479,7 @@ export function resolveVoiceOrder(transcript, menu) {
     const top = candidates[0];
     const tied = candidates.filter((entry) => top.score - entry.score <= 0.06);
     const span = { start: heard[cursor].sourceIndex, end: heard[cursor + top.length - 1].sourceIndex };
-    if (tied.length > 1 || top.score < 0.80) {
+    if (tied.length > 1 || top.score < 0.72) {
       unresolvedTerms.push(...heard.slice(cursor, cursor + top.length).map((entry) => entry.value));
       if (!unresolvedSpan) unresolvedSpan = span;
       cursor += top.length;

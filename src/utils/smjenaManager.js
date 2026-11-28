@@ -1,5 +1,5 @@
 import { smjenaRef } from "../firebase/refs";
-import { set } from "firebase/database";
+import { update } from "firebase/database";
 
 const STORAGE_KEY = "restoran_smjena_config";
 
@@ -68,7 +68,7 @@ export const saveSmjenaToFirebase = async (nacin, prvaOd, prvaDo, updatedBy = ""
     updatedBy: updatedBy || "",
   };
   saveSmjenaConfigLocal(fresh);
-  await set(smjenaRef(), fresh);
+  await update(smjenaRef(), fresh);
   return fresh;
 };
 

@@ -5,6 +5,10 @@ import {
   get,
   child,
   runTransaction,
+  limitToFirst,
+  orderByKey,
+  query,
+  set,
   update,
 } from "firebase/database";
 
@@ -12,6 +16,8 @@ import {
 import {
   ordersRestoran,
   orderRef,
+  orderFoodPreparation,
+  orderDrinkPreparation,
   globalLockRef,
   totalRestoranRef,
   totalPrvaRef,
@@ -24,6 +30,10 @@ import {
   mjeseciRestoran,
   waiterMonthStatistics,
   menuRestoran,
+  menuData,
+  menuDrinkItems,
+  menuShowFood,
+  menuShowDrinks,
 } from "../firebase/refs";
 import { sentenceCase } from "./animationText";
 
@@ -51,6 +61,12 @@ const [showBottom, setShowBottom] = useState(true);
   const [orders, setOrders] = useState([]);
   const [deletedOrders, setDeletedOrders] = useState([]);
   const [selectedDepartment, setSelectedDepartment] = useState("food");
+  const [menuVisibilitySettings, setMenuVisibilitySettings] = useState({ food: null, drinks: null });
+  const [menuDepartmentAvailability, setMenuDepartmentAvailability] = useState({ food: true, drinks: true });
+  const menuDepartmentVisibility = {
+    food: menuVisibilitySettings.food ?? menuDepartmentAvailability.food,
+    drinks: menuVisibilitySettings.drinks ?? menuDepartmentAvailability.drinks,
+  };
   const [showDeletedOrders, setShowDeletedOrders] = useState(false);
   const [kitchenFlash, setKitchenFlash] = useState(false);
   const [barFlash, setBarFlash] = useState(false);
@@ -95,6 +111,43 @@ const [deletingOrderId, setDeletingOrderId] = useState(null);
     }
     setShowDeletedOrders(false);
   }, [userRole]);
+
+  useEffect(() => {
+    const unsubscribeFood = onValue(menuShowFood(), (snapshot) => {
+      setMenuVisibilitySettings((current) => ({
+        ...current,
+        food: typeof snapshot.val() === "boolean" ? snapshot.val() : null,
+      }));
+    });
+    const unsubscribeDrinks = onValue(menuShowDrinks(), (snapshot) => {
+      setMenuVisibilitySettings((current) => ({
+        ...current,
+        drinks: typeof snapshot.val() === "boolean" ? snapshot.val() : null,
+      }));
+    });
+    const unsubscribeFoodAvailability = onValue(
+      query(menuData(), orderByKey(), limitToFirst(1)),
+      (snapshot) => setMenuDepartmentAvailability((current) => ({ ...current, food: snapshot.exists() })),
+    );
+    const unsubscribeDrinksAvailability = onValue(
+      query(menuDrinkItems(), orderByKey(), limitToFirst(1)),
+      (snapshot) => setMenuDepartmentAvailability((current) => ({ ...current, drinks: snapshot.exists() })),
+    );
+    return () => {
+      unsubscribeFood();
+      unsubscribeDrinks();
+      unsubscribeFoodAvailability();
+      unsubscribeDrinksAvailability();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (selectedDepartment === "food" && !menuDepartmentVisibility.food) {
+      setSelectedDepartment(menuDepartmentVisibility.drinks ? "drinks" : "food");
+    } else if (selectedDepartment === "drinks" && !menuDepartmentVisibility.drinks) {
+      setSelectedDepartment(menuDepartmentVisibility.food ? "food" : "drinks");
+    }
+  }, [menuDepartmentVisibility.food, menuDepartmentVisibility.drinks, selectedDepartment]);
 
   const canComplete = !showDeletedOrders && (
     userRole === "Administrator" ||
@@ -430,6 +483,9 @@ const getWaitMinutes = (order, nowTs) => {
     return {
       ...order,
       department,
+      priprema: String(department === "drinks"
+        ? (order.priprema1 ?? order.priprema ?? "0")
+        : (order.priprema ?? "0")),
       name: indices.map((index) => names[index]).join("\n"),
       description: indices.map((index) => descriptions[index] || "").join("\n"),
       itemTypes: indices.map((index) => types[index] || "food"),
@@ -850,9 +906,10 @@ const getWaitMinutes = (order, nowTs) => {
       }
 
       const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
       const yearKey = String(now.getFullYear());
-      const monthKey = String(now.getMonth() + 1).padStart(2, "0");
-      const dayKey = String(now.getDate()).padStart(2, "0");
+      const monthKey = pad(now.getMonth() + 1);
+      const dayKey = pad(now.getDate());
       const monthSummaryKey = `${yearKey}-${monthKey}`;
       const dateKey = `${yearKey}/${monthKey}/${dayKey}`;
       const waiterDayRef = child(waiterMonthStatistics(userId, yearKey, monthKey), dayKey);
@@ -904,7 +961,6 @@ const getWaitMinutes = (order, nowTs) => {
       const first = number(firstSnap.val()) + (firstShift ? orderPrice : 0);
       const second = number(secondSnap.val()) + (firstShift ? 0 : orderPrice);
       const hour = now.getHours();
-      const pad = (n) => String(n).padStart(2, "0");
       const timestamp = `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()} ${pad(hour)}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
       const orderDetails = {
         orderId, user_Id: userId, addittionalInfo: finalOrder.addittionalInfo || "",
@@ -937,8 +993,9 @@ const getWaitMinutes = (order, nowTs) => {
 
       // Zabilježi prodato u dnevni obračun (Obracun/{dateIsoKey}/artikli/{itemId})
       try {
-        const obracunArtikliPath = `${N.ROOT_RESTORAN}/${N.OBRACUN}/${isoDateKey}/artikli`;
-        const obracunMetaPath = `${N.ROOT_RESTORAN}/${N.OBRACUN}/${isoDateKey}`;
+        // update(rootRestoran(), updates) expects paths relative to the restaurant root.
+        const obracunArtikliPath = `${N.OBRACUN}/${isoDateKey}/artikli`;
+        const obracunMetaPath = `${N.OBRACUN}/${isoDateKey}`;
         updates[`${obracunMetaPath}/datum`] = `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()}`;
         updates[`${obracunMetaPath}/vrijeme`] = `${pad(hour)}:${pad(now.getMinutes())}`;
         updates[`${obracunMetaPath}/timestamp`] = Date.now();
@@ -1025,10 +1082,16 @@ const getWaitMinutes = (order, nowTs) => {
         showToast("Narudžba nije pronađena među aktivnim ni završenim narudžbama.");
       }
     } else {
+      completionRetryAttemptRef.current = completionRetryAttemptRef.current + 1;
+      if (completionRetryAttemptRef.current >= 5) {
+        completionRetryAttemptRef.current = 0;
+        saveCompletionQueue(queue.filter((item) => item.orderId !== job.orderId));
+        showToast("Nije uspjelo automatsko završavanje narudžbe. Pokušajte ponovo.");
+        return;
+      }
       showToast(navigator.onLine ? "Obrada će se automatski ponoviti." : "Narudžba je sačuvana; čeka internet.");
       clearTimeout(retryTimerRef.current);
-      const delay = Math.min(1000 * (2 ** completionRetryAttemptRef.current), 10000);
-      completionRetryAttemptRef.current = Math.min(completionRetryAttemptRef.current + 1, 4);
+      const delay = Math.min(1000 * (2 ** (completionRetryAttemptRef.current - 1)), 10000);
       retryTimerRef.current = setTimeout(() => {
         retryTimerRef.current = null;
         processNextCompletion();
@@ -1105,12 +1168,19 @@ const getWaitMinutes = (order, nowTs) => {
   const togglePriprema = (e, order) => {
     e.stopPropagation();
     if (!order?.orderId || order.archived) return;
-    if (userRole !== "Administrator" && userRole !== "Kuhinja") return;
+    const department = order.department === "drinks" ? "drinks" : "food";
+    const canManagePreparation = userRole === "Administrator"
+      || (department === "food" && userRole === "Kuhinja")
+      || (department === "drinks" && userRole === "Sank");
+    if (!canManagePreparation) return;
 
     const currentVal = String(order.priprema || "0");
     const nextVal = currentVal === "1" ? "0" : "1";
 
-    update(orderRef(order.orderId), { priprema: nextVal }).catch((err) => {
+    const preparationRef = department === "drinks"
+      ? orderDrinkPreparation(order.orderId)
+      : orderFoodPreparation(order.orderId);
+    set(preparationRef, nextVal).catch((err) => {
       console.error("[TOGGLE_PRIPREMA] Error:", err);
       showToast("Greška pri ažuriranju statusa pripreme.");
     });
@@ -1122,8 +1192,13 @@ const getWaitMinutes = (order, nowTs) => {
 
   const visibleOrders = showDeletedOrders
     ? deletedOrders
-    : orders.map((order) => filterOrderForDepartment(order, selectedDepartment)).filter(Boolean);
+    : ((selectedDepartment === "food" && menuDepartmentVisibility.food)
+      || (selectedDepartment === "drinks" && menuDepartmentVisibility.drinks))
+      ? orders.map((order) => filterOrderForDepartment(order, selectedDepartment)).filter(Boolean)
+      : [];
   const selectDepartmentTab = (department) => {
+    if ((department === "food" && !menuDepartmentVisibility.food)
+      || (department === "drinks" && !menuDepartmentVisibility.drinks)) return;
     setSelectedDepartment(department);
     setShowDeletedOrders(false);
     setSelectedOrder(null);
@@ -1173,7 +1248,11 @@ style={{
           }}
         >
           <ChefHat size={18} />
-          <b>{showDeletedOrders ? "Obrisane narudžbe" : selectedDepartment === "drinks" ? "ŠANK (PIĆE)" : "KUHINJA (HRANA)"}</b>
+          <b>{showDeletedOrders
+            ? "Obrisane narudžbe"
+            : !menuDepartmentVisibility.food && !menuDepartmentVisibility.drinks
+              ? "Nema uključenih odjeljenja"
+              : selectedDepartment === "drinks" ? "ŠANK (PIĆE)" : "KUHINJA (HRANA)"}</b>
         </div>
 
         <div
@@ -1201,7 +1280,7 @@ boxShadow:"0 8px 20px rgba(255,153,0,.35)"
         const isDeletedActive = showDeletedOrders;
 
         return (
-          <div style={{ display: "flex", gap: 10, marginBottom: 14, flexShrink: 0 }}>
+          <div style={{ display: (menuDepartmentVisibility.food || menuDepartmentVisibility.drinks || deletedCount > 0) ? "flex" : "none", gap: 10, marginBottom: 14, flexShrink: 0 }}>
             {/* TAB 1: KUHINJA */}
             <button
               type="button"
@@ -1225,7 +1304,7 @@ boxShadow:"0 8px 20px rgba(255,153,0,.35)"
                   ? "linear-gradient(135deg, #105c49, #0d4a3b)"
                   : "#ffffff",
                 cursor: "pointer",
-                display: "flex",
+                display: menuDepartmentVisibility.food ? "flex" : "none",
                 alignItems: "center",
                 justifyContent: "center",
                 boxShadow: kitchenFlash
@@ -1284,7 +1363,7 @@ boxShadow:"0 8px 20px rgba(255,153,0,.35)"
                   ? "linear-gradient(135deg, #105c49, #0d4a3b)"
                   : "#ffffff",
                 cursor: "pointer",
-                display: "flex",
+                display: menuDepartmentVisibility.drinks ? "flex" : "none",
                 alignItems: "center",
                 justifyContent: "center",
                 boxShadow: barFlash
@@ -1537,7 +1616,11 @@ boxShadow:"0 4px 12px rgba(255,193,7,.15)"
                 ⏱ {getWaitMinutes(order, now)} min čekanja
               </div>
 
-              {!order.archived && (userRole === "Administrator" || userRole === "Kuhinja") && (
+              {!order.archived && (
+                userRole === "Administrator" ||
+                (order.department === "food" && userRole === "Kuhinja") ||
+                (order.department === "drinks" && userRole === "Sank")
+              ) && (
                 <button
                   type="button"
                   onClick={(e) => togglePriprema(e, order)}

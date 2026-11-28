@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   browserLocalPersistence,
   createUserWithEmailAndPassword,
-  inMemoryPersistence,
   setPersistence,
   signInWithEmailAndPassword,
 } from "firebase/auth";
@@ -13,9 +12,6 @@ import { useNavigate } from "react-router-dom";
 import { auth, getMessagingSafe } from "../firebase/config";
 import { usersRestoran } from "../firebase/refs";
 
-const AUTO_LOGIN_EMAIL = "test@vasrestoran.com";
-const AUTO_LOGIN_PASSWORD = "123456";
-
 export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -25,8 +21,6 @@ export default function Login() {
   const [mode, setMode] = useState("login");
 
   const navigate = useNavigate();
-  const autoLoginStarted = useRef(false);
-
   const requestNotificationPermission = useCallback(async () => {
     try {
       if (
@@ -83,32 +77,18 @@ export default function Login() {
   }, []);
 
   const login = useCallback(
-    async (emailToUse = email, passwordToUse = password, silent = false) => {
+    async (emailToUse = email, passwordToUse = password) => {
       try {
         const normalizedEmail = emailToUse.trim();
         if (!normalizedEmail) {
-          if (!silent) alert("Unesite email");
+          alert("Unesite email");
           return;
         }
 
-        // Poziv je prije prvog await-a kod ručne prijave, pa browser može
-        // prikazati dozvolu nakon korisnikovog klika. Automatska prijava je ne traži.
-        const notificationPermission = silent
-          ? Promise.resolve(
-              typeof window !== "undefined" && "Notification" in window
-                ? Notification.permission
-                : "unsupported"
-            )
-          : requestNotificationPermission();
+        const notificationPermission = requestNotificationPermission();
 
-        try {
-          await setPersistence(auth, browserLocalPersistence);
-        } catch (persistenceError) {
-          // Ako Instagram/in-app browser blokira localStorage, prijava i dalje
-          // može trajati do zatvaranja browser sesije.
-          console.info("Local persistence nije dostupna; koristim memorijsku sesiju.", persistenceError);
-          await setPersistence(auth, inMemoryPersistence);
-        }
+        // Ne prelazimo na memorijsku sesiju: ona se gubi pri zatvaranju taba.
+        await setPersistence(auth, browserLocalPersistence);
 
         const userCred = await signInWithEmailAndPassword(
           auth,
@@ -119,7 +99,7 @@ export default function Login() {
         const snapshot = await get(child(usersRestoran(), uid));
 
         if (!snapshot.exists()) {
-          if (!silent) alert("Korisnik ne postoji u bazi.");
+          alert("Korisnik ne postoji u bazi.");
           return;
         }
 
@@ -134,18 +114,12 @@ export default function Login() {
           return undefined;
         });
       } catch (error) {
-        console.error(silent ? "Automatska prijava nije uspjela:" : "LOGIN ERROR:", error);
-        if (!silent) alert("Prijava nije uspjela: " + error.message);
+        console.error("LOGIN ERROR:", error);
+        alert("Prijava nije uspjela: " + error.message);
       }
     },
     [email, password, navigate, requestNotificationPermission, saveFCMToken]
   );
-
-  useEffect(() => {
-    if (autoLoginStarted.current) return;
-    autoLoginStarted.current = true;
-    void login(AUTO_LOGIN_EMAIL, AUTO_LOGIN_PASSWORD, true);
-  }, [login]);
 
   const register = async () => {
     try {
@@ -159,6 +133,8 @@ export default function Login() {
         alert("Izaberi titulu");
         return;
       }
+
+      await setPersistence(auth, browserLocalPersistence);
 
       const userCred = await createUserWithEmailAndPassword(
         auth,

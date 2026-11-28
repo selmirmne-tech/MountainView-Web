@@ -373,7 +373,8 @@ export default function Konobari() {
         try {
           const pad = (num) => String(num).padStart(2, "0");
           const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-          const obracunArtikliPath = `${N.ROOT_RESTORAN}/${N.OBRACUN}/${todayIso}/artikli`;
+          // update(rootRestoran(), updates) expects paths relative to the restaurant root.
+          const obracunArtikliPath = `${N.OBRACUN}/${todayIso}/artikli`;
 
           for (const [menuItemId, addedQty] of stockReturnQuantities.entries()) {
             const snapshotEntry = stockSnapshots.find((s) => s[0] === menuItemId);

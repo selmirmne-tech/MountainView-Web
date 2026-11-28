@@ -1,6 +1,6 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { onValue } from "firebase/database";
+import { child, get, onValue } from "firebase/database";
 import { onAuthStateChanged } from "firebase/auth";
 
 import Login from "./pages/Login";
@@ -12,18 +12,19 @@ import MjesecniIzvjestaj from "./pages/mjesecniIzvjestaj";
 import Konobari from "./pages/konobari";
 import Naruci from "./pages/Naruci";
 import Admin from "./pages/Admin";
+import SettingsAdmin from "./pages/SettingsAdmin";
 import Obracun from "./pages/Obracun";
 import About from "./pages/about";
 import Uslovi from "./pages/Uslovi";
 import Politika from "./pages/Politika";
 import QrMenu from "./pages/QrMenu";
-import { appUpdateRestoran, infoConnected } from "./firebase/refs";
+import { appUpdateRestoran, infoConnected, usersRestoran } from "./firebase/refs";
 import { auth } from "./firebase/config";
 import { APP_VERSION } from "./config/appVersion";
 
 const getUser = () => {
   try {
-    const loginMigrationKey = "manual_login_required_v1";
+    const loginMigrationKey = "manual_login_required_v2";
     if (localStorage.getItem(loginMigrationKey) !== "done") {
       localStorage.removeItem("user");
       localStorage.setItem(loginMigrationKey, "done");
@@ -104,7 +105,9 @@ export default function App() {
   const [firebaseAuthUser, setFirebaseAuthUser] = useState(null);
   const [firebaseAuthReady, setFirebaseAuthReady] = useState(false);
   const firebaseAuthUid = firebaseAuthUser?.uid ?? null;
-  const verifiedUser = firebaseAuthReady && firebaseAuthUid ? user : null;
+  const verifiedUser = firebaseAuthReady && firebaseAuthUid && user?.uid === firebaseAuthUid
+    ? user
+    : null;
   const activeUser = firebaseAuthReady ? verifiedUser : user;
   const connectionUnavailable = (connectionLossConfirmed && (!internetAvailable || !databaseConnected))
     || (!databaseConnected && connectionStartupTimedOut);
@@ -186,10 +189,58 @@ export default function App() {
     };
   }, [connectionUnavailable]);
 
-  useEffect(() => onAuthStateChanged(auth, (authUser) => {
-    setFirebaseAuthUser(authUser);
-    setFirebaseAuthReady(true);
-  }), []);
+  useEffect(() => {
+    let active = true;
+
+    const unsubscribe = onAuthStateChanged(auth, async (authUser) => {
+      if (!active) return;
+      setFirebaseAuthUser(authUser);
+
+      if (!authUser) {
+        setUser(null);
+        setFirebaseAuthReady(true);
+        return;
+      }
+
+      // Firebase Auth remembers the session. Restore the matching profile too,
+      // in case localStorage was cleared by the browser or is unavailable.
+      const cachedUser = getUser();
+      if (cachedUser?.uid === authUser.uid) {
+        setUser(cachedUser);
+        setFirebaseAuthReady(true);
+        return;
+      }
+
+      setFirebaseAuthReady(false);
+      try {
+        const snapshot = await get(child(usersRestoran(), authUser.uid));
+        if (!active) return;
+
+        if (snapshot.exists()) {
+          const restoredUser = { ...snapshot.val(), uid: authUser.uid };
+          try {
+            localStorage.setItem("user", JSON.stringify(restoredUser));
+          } catch (storageError) {
+            console.info("Profil nije moguće sačuvati u localStorage:", storageError);
+          }
+          setUser(restoredUser);
+        } else {
+          setUser(null);
+        }
+      } catch (error) {
+        if (!active) return;
+        console.error("Obnova profila prijavljenog korisnika nije uspjela:", error);
+        setUser(cachedUser?.uid === authUser.uid ? cachedUser : null);
+      } finally {
+        if (active) setFirebaseAuthReady(true);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     if (!user || !firebaseAuthReady) {
@@ -355,6 +406,15 @@ useEffect(() => {
           element={
             <ProtectedRoute user={activeUser} allowedRoles={["Administrator"]}>
               <Admin />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/settings-admin"
+          element={
+            <ProtectedRoute user={activeUser} allowedRoles={["Administrator"]}>
+              <SettingsAdmin />
             </ProtectedRoute>
           }
         />

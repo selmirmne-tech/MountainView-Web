@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { child, get, onValue, runTransaction } from "firebase/database";
-import { completeOrderRef, menuRestoran, ordersRestoran } from "../firebase/refs";
+import { completeOrderRef, menuRestoran, ordersRestoran, voiceUsageRef } from "../firebase/refs";
 import * as N from "../firebase/nodes";
 import CartModal from "../components/CartModal";
 import { Check, Mic, Minus, Plus, RotateCcw, X } from "lucide-react";
@@ -631,6 +631,20 @@ const playVoiceReadyBeep = () => {
   else play();
 };
 
+const incrementVoiceUsage = () => {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  runTransaction(voiceUsageRef(), (currentValue) => {
+    const currentCount = currentValue?.date === today ? Number(currentValue.count) : 0;
+    return {
+      date: today,
+      count: Number.isFinite(currentCount) && currentCount >= 0 ? currentCount + 1 : 1,
+    };
+  }, { applyLocally: false }).catch((error) => {
+    console.warn("Nije moguće evidentirati korišćenje glasovne narudžbe.", error);
+  });
+};
+
 const startVoiceRecognition = () => {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   setVoiceSuggestions(null);
@@ -991,6 +1005,8 @@ const confirmOrder = async () => {
 
             priprema: "0",
 
+            priprema1: "0",
+
             name: text,
 
             description: desc,
@@ -1138,7 +1154,7 @@ pb-40
   <div className="flex justify-end px-1 pb-2">
     <button
       type="button"
-      onClick={startVoiceRecognition}
+      onClick={() => { incrementVoiceUsage(); startVoiceRecognition(); }}
       className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-sm font-bold transition ${voiceListening ? "border-red-400 bg-red-500 text-white shadow-lg shadow-red-950/40" : "border-orange-500/50 bg-neutral-900 text-orange-300 hover:bg-orange-500/10"}`}
       aria-label="Glasovna narudžba"
     >

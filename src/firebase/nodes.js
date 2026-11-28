@@ -1,6 +1,9 @@
-export const ROOT_RESTORAN = "Restoran";
+export const ROOT_RESTORAN = "PicerijaBordo";
 export const ORDERS_RESTORAN = "OrdersRestoran";
+export const ORDER_PREPARATION_FOOD = "priprema";
+export const ORDER_PREPARATION_DRINKS = "priprema1";
 export const MENU_RESTORAN = "Menu";
+export const VOICE_USAGE = "voice";
 export const MENU_PODACI = "Podaci";
 export const MENU_PODACI_PICE = "Podaci1";
 export const MENU_STANJE = "stanje";
@@ -34,5 +37,6 @@ export const MJESECI_RESTORAN = "MjeseciRestoran";
 export const APP_UPDATE_RESTORAN = "AppUpdateRestoran";
 export const NOTIFIKACIJA = "notifikacija";
 export const SMJENA = "Smjena";
+export const SMJENA_DOZVOLI_SVIMA = "dozvoliIzmjenuSvima";
 export const OBRACUN = "Obracun";
 export const OBRACUN_LAST_DATE = "ZadnjiObracunDatum";

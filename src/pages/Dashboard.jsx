@@ -3,8 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { child, get, onValue, update } from "firebase/database";
 import { rootRestoran, smjenaRef, usersRestoran } from "../firebase/refs";
 import { auth, getMessagingSafe } from "../firebase/config";
+import { signOut } from "firebase/auth";
 import { getToken } from "firebase/messaging";
 import { Bell, Clock, Info, LogOut, Menu, QrCode, X } from "lucide-react";
+import { Settings } from "lucide-react";
+import * as N from "../firebase/nodes";
 import {
   getSmjenaConfig,
   syncSmjenaFromSnapshot,
@@ -37,6 +40,8 @@ export default function Dashboard() {
   const [smjenaFormOd, setSmjenaFormOd] = useState(smjenaConfig.prvaOd);
   const [smjenaFormDo, setSmjenaFormDo] = useState(smjenaConfig.prvaDo);
   const [smjenaSaving, setSmjenaSaving] = useState(false);
+  const [allowStaffShiftChanges, setAllowStaffShiftChanges] = useState(true);
+  const [shiftPermissionReady, setShiftPermissionReady] = useState(false);
   const accountMenuRef = useRef(null);
   const navigate = useNavigate();
   const showToast = (message) => {
@@ -120,10 +125,24 @@ export default function Dashboard() {
     return onValue(smjenaRef(), (snapshot) => {
       syncSmjenaFromSnapshot(snapshot);
       setSmjenaConfig(getSmjenaConfig());
+      const permission = snapshot.child(N.SMJENA_DOZVOLI_SVIMA).val();
+      setAllowStaffShiftChanges(typeof permission === "boolean"
+        ? permission : permission == null || String(permission).toLowerCase() === "true");
+      setShiftPermissionReady(true);
+    }, () => {
+      setAllowStaffShiftChanges(false);
+      setShiftPermissionReady(true);
     });
   }, []);
 
+  const canEditShift = user?.titula === "Administrator" || (shiftPermissionReady && allowStaffShiftChanges);
+
   const handleOpenSmjenaModal = () => {
+    if (!canEditShift) {
+      setAccountMenuOpen(false);
+      showToast("Nemate pravo pristupa!");
+      return;
+    }
     const cfg = getSmjenaConfig();
     setSmjenaConfig(cfg);
     setSmjenaFormNacin(cfg.nacin);
@@ -401,9 +420,10 @@ Kontaktirajte administratora
               <div style={{ display: "flex", alignItems: "center", gap: 11 }}><Clock size={18} /> Smjena</div>
               <span style={{ fontSize: 11, padding: "2px 8px", borderRadius: 999, background: "#e8f5e9", color: "#2e7d32", fontWeight: 800 }}>{getActiveShiftName(new Date(), smjenaConfig)}</span>
             </button>
-            <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); navigate("/about"); }} style={{ width: "100%", display: "flex", alignItems: "center", gap: 11, border: 0, borderRadius: 10, padding: "11px 12px", background: "white", color: "#233b33", textAlign: "left", font: "inherit", cursor: "pointer" }}><Info size={18} /> Informacije</button>
             <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); navigate("/qr-menu"); }} style={{ width: "100%", display: "flex", alignItems: "center", gap: 11, border: 0, borderRadius: 10, padding: "11px 12px", background: "white", color: "#233b33", textAlign: "left", font: "inherit", cursor: "pointer" }}><QrCode size={18} /> QR meni</button>
             <button type="button" role="menuitem" onClick={() => void enableNotifications()} disabled={notificationBusy} style={{ width: "100%", display: "flex", alignItems: "center", gap: 11, border: 0, borderRadius: 10, padding: "11px 12px", background: "white", color: "#233b33", textAlign: "left", font: "inherit", cursor: notificationBusy ? "wait" : "pointer", opacity: notificationBusy ? 0.65 : 1 }}><Bell size={18} /> {notificationBusy ? "Uključujem obavještenja…" : user?.fcmToken ? "Osvježi obavještenja" : "Uključi obavještenja"}</button>
+            <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); navigate("/about"); }} style={{ width: "100%", display: "flex", alignItems: "center", gap: 11, border: 0, borderRadius: 10, padding: "11px 12px", background: "white", color: "#233b33", textAlign: "left", font: "inherit", cursor: "pointer" }}><Info size={18} /> Informacije</button>
+            {user?.titula === "Administrator" && <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); navigate("/settings-admin"); }} style={{ width: "100%", display: "flex", alignItems: "center", gap: 11, border: 0, borderRadius: 10, padding: "11px 12px", background: "white", color: "#233b33", textAlign: "left", font: "inherit", cursor: "pointer" }}><Settings size={18} /> Podešavanja (admin)</button>}
             <button type="button" role="menuitem" onClick={async () => {
               if (!window.confirm("Da li ste sigurni da želite da se odjavite?")) return;
               setAccountMenuOpen(false);
@@ -415,6 +435,13 @@ Kontaktirajte administratora
                 } catch (error) {
                   console.log("Logout FCM delete error:", error);
                 }
+              }
+              try {
+                await signOut(auth);
+              } catch (error) {
+                console.error("Firebase odjava nije uspjela:", error);
+                showToast("Odjava nije uspjela. Pokušajte ponovo.");
+                return;
               }
               localStorage.removeItem("user");
               localStorage.removeItem("fcmToken");
@@ -430,8 +457,8 @@ Kontaktirajte administratora
         <Card icon="👨‍🍳" title="Kuhinja" onClick={() => navigate("/kitchen")} />
         <Card icon="📊" title="Statistika" onClick={openStats} />
         <Card icon="📄" title="Računi" onClick={() => navigate("/Racuni")} />
-        <Card icon="🍽️" title="Upravljanje menijem" onClick={openAdmin} />
         <Card icon="🧾" title="Obračun artikala" onClick={openAccounting} />
+        <Card icon="🍽️" title="Upravljanje menijem" onClick={openAdmin} />
       </div>
     </div>
     {smjenaModalOpen && (

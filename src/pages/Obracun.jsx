@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { child, get, onValue, runTransaction, update } from "firebase/database";
-import { artikliRestoran, formaRestoran, globalLockPath, globalLockRef, menuDrinkItem, menuDrinkItems, menuDrinkStockPath, obracunRestoran, rootRestoran, usersRestoran } from "../firebase/refs";
+import { artikliRestoran, formaRestoran, globalLockRef, menuDrinkItem, menuDrinkItems, menuDrinkStockPath, obracunRestoran, rootRestoran, usersRestoran } from "../firebase/refs";
 import { sentenceCase } from "./animationText";
 import * as N from "../firebase/nodes";
 
@@ -77,6 +77,16 @@ const currentPdfDateTime = () => {
   const now = new Date(); const pad = (value) => String(value).padStart(2, "0");
   return `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
 };
+const dailyObracunPdfName = (record, dateKey) => {
+  const rawDate = String(record?.datum || dateKey || "");
+  const iso = rawDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const date = iso ? `${iso[3]}.${iso[2]}.${iso[1]}` : rawDate.replaceAll("_", ".");
+  const rawTime = String(record?.vrijeme || "");
+  const time = /^\d{1,2}:\d{2}$/.test(rawTime)
+    ? rawTime.split(":").map((part) => part.padStart(2, "0")).join(".")
+    : (() => { const now = new Date(); return `${String(now.getHours()).padStart(2, "0")}.${String(now.getMinutes()).padStart(2, "0")}`; })();
+  return `Obracun_${date}_${time}`;
+};
 const cleanItems = (value) => Object.entries(objectValue(value)).map(([id, item]) => ({
   id,
   naziv: String(item?.naziv ?? ""),
@@ -92,7 +102,8 @@ const cleanItems = (value) => Object.entries(objectValue(value)).map(([id, item]
   datum_unosa: String(item?.datum_unosa ?? ""),
 }));
 
-function downloadBeverageStockPdf(items, title = "Stanje artikala", customDateTime = null, fileName = "Stanje_artikala") {
+function downloadBeverageStockPdf(items, title = "Trenutno stanje artikala", customDateTime = null, fileName = "Trenutno_Stanje") {
+  const pdfWindow = window.open("about:blank", "_blank");
   const rows = items.map((item, idx) => ({
     id: item.id || String(idx + 1),
     name: String(item.name || item.naziv || ""),
@@ -113,8 +124,9 @@ function downloadBeverageStockPdf(items, title = "Stanje artikala", customDateTi
     const ctx = canvas.getContext("2d"); ctx.fillStyle = "white"; ctx.fillRect(0, 0, pageW, pageH);
     ctx.fillStyle = "#0f172a"; ctx.textBaseline = "middle"; ctx.textAlign = "center"; ctx.font = "bold 36px Arial";
     ctx.fillText(title, pageW / 2, 55);
-    ctx.textAlign = "left"; ctx.font = "bold 22px Arial"; ctx.fillText(dateStr, 60, 105);
-    ctx.font = "20px Arial"; ctx.fillText(timeStr, 60, 135);
+    ctx.textAlign = "left"; ctx.font = "bold 18px Arial"; ctx.fillText("Vrijeme izvoza:", 60, 96);
+    ctx.font = "20px Arial"; ctx.fillText(dateStr, 60, 122);
+    ctx.fillText(timeStr, 60, 148);
     ctx.textAlign = "right"; ctx.font = "16px Arial"; ctx.fillStyle = "#64748b";
     ctx.fillText(`Strana ${numberOfPage}`, pageW - 60, pageH - 35);
     const rect = (x, y, w, h, fill = "#f8fafc") => { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w, h); };
@@ -175,13 +187,19 @@ function downloadBeverageStockPdf(items, title = "Stanje artikala", customDateTi
   for (let id = 1; id < objects.length; id++) { offsets[id] = length; const obj = join([enc.encode(`${id} 0 obj\n`), objects[id], enc.encode("\nendobj\n")]); chunks.push(obj); length += obj.length; }
   const xref = [`xref\n0 ${objects.length}\n`, "0000000000 65535 f \n", ...offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`), `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF`];
   chunks.push(enc.encode(xref.join("")));
-  const url = URL.createObjectURL(new Blob([join(chunks)], { type: "application/pdf" })); const link = document.createElement("a");
-  link.href = url; link.download = `${fileName}_${dateStr.replace(/\./g, "_")}_${timeStr.replace(/:/g, "-")}.pdf`; document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const url = URL.createObjectURL(new Blob([join(chunks)], { type: "application/pdf" }));
+  if (pdfWindow) pdfWindow.location.href = url;
+  const link = document.createElement("a");
+  link.href = url; link.download = `${fileName}_${dateStr}_${timeStr.replace(/:/g, ".")}.pdf`; document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-function downloadPdfFile(title, dateTime, items, report, fileName = title, savedByName = "") {
+function downloadPdfFile(title, dateTime, items, report, fileName = title, savedByName = "", openAfterSave = false, exactDownloadName = "", showExportMetadata = false) {
+  const pdfWindow = openAfterSave ? window.open("about:blank", "_blank") : null;
   let rows = Array.isArray(items) ? items : cleanItems(items);
   if (!rows.length && report?.artikli) rows = cleanItems(report.artikli);
+  const exportNow = new Date();
+  const exportDate = `${String(exportNow.getDate()).padStart(2, "0")}.${String(exportNow.getMonth() + 1).padStart(2, "0")}.${exportNow.getFullYear()}`;
+  const exportTime = `${String(exportNow.getHours()).padStart(2, "0")}:${String(exportNow.getMinutes()).padStart(2, "0")}`;
   const pageW = 1684; const pageH = 1190;
   const labels = ["#", "Naziv", "Jedinica", "Stanje prethodno", "Novo stanje", "Ubačeno", "Ukupno", "Količina", "Cijena", "Vrijednost", "Ostalo"];
   const base = [42, 230, 76, 145, 106, 82, 82, 82, 82, 112, 76];
@@ -198,47 +216,63 @@ function downloadPdfFile(title, dateTime, items, report, fileName = title, saved
     const canvas = document.createElement("canvas"); canvas.width = pageW; canvas.height = pageH;
     const ctx = canvas.getContext("2d"); ctx.fillStyle = "white"; ctx.fillRect(0, 0, pageW, pageH);
     ctx.fillStyle = "#17231f"; ctx.textBaseline = "middle"; ctx.textAlign = "center"; ctx.font = "bold 34px Arial"; ctx.fillText(title, pageW / 2, 48);
-    ctx.textAlign = "left"; ctx.font = "20px Arial"; ctx.fillText(dateTime, 42, 91);
-    if (report && savedByName && numberOfPage === 1) {
+    if (showExportMetadata) {
+      ctx.textAlign = "left"; ctx.fillStyle = "#526477"; ctx.font = "bold 18px Arial";
+      ctx.fillText("Vrijeme izvoza:", 42, 82);
+      ctx.font = "19px Arial"; ctx.fillText(exportDate, 42, 108); ctx.fillText(exportTime, 42, 132);
+    } else {
+      ctx.textAlign = "left"; ctx.font = "20px Arial"; ctx.fillText(dateTime, 42, 91);
+    }
+    if (!showExportMetadata && report && savedByName && numberOfPage === 1) {
       ctx.textAlign = "left"; ctx.fillStyle = "#17231f"; ctx.font = "bold 22px Arial";
       ctx.fillText(`Sačuvao: ${savedByName}`, 42, 112);
     }
     ctx.textAlign = "right"; ctx.fillText(`Strana ${numberOfPage}`, pageW - 42, pageH - 28);
     const rect = (x, y, w, h, fill = "#e8f4ef") => { ctx.fillStyle = fill; ctx.fillRect(x, y, w, h); ctx.strokeStyle = "#9eada5"; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w, h); };
-    const page = { canvas, ctx, rect, y: 194 };
+    const headerY = showExportMetadata ? 164 : 122;
+    const page = { canvas, ctx, rect, y: showExportMetadata ? 236 : 194 };
     ctx.textAlign = "center"; ctx.font = "bold 16px Arial"; ctx.fillStyle = "#20362f";
     let x = 40;
     const headerH = 72;
     for (let i = 0; i < 7; i++) {
-      rect(x, 122, widths[i], headerH);
+      rect(x, headerY, widths[i], headerH);
       ctx.fillStyle = "#20362f";
       ctx.textAlign = i === 1 ? "left" : "center";
-      ctx.fillText(labels[i], i === 1 ? x + 10 : x + widths[i] / 2, 122 + headerH / 2, widths[i] - 12);
+      ctx.fillText(labels[i], i === 1 ? x + 10 : x + widths[i] / 2, headerY + headerH / 2, widths[i] - 12);
       x += widths[i];
     }
     const soldW = widths[7] + widths[8] + widths[9];
     const soldTopH = 30;
     const soldSubH = headerH - soldTopH;
-    rect(x, 122, soldW, soldTopH);
+    rect(x, headerY, soldW, soldTopH);
     ctx.fillStyle = "#20362f";
-    ctx.fillText("PRODATO", x + soldW / 2, 122 + soldTopH / 2);
+    ctx.fillText("PRODATO", x + soldW / 2, headerY + soldTopH / 2);
     let sx = x;
     for (let i = 7; i <= 9; i++) {
-      rect(sx, 122 + soldTopH, widths[i], soldSubH);
+      rect(sx, headerY + soldTopH, widths[i], soldSubH);
       ctx.fillStyle = "#20362f";
-      ctx.fillText(labels[i], sx + widths[i] / 2, 122 + soldTopH + soldSubH / 2, widths[i] - 8);
+      ctx.fillText(labels[i], sx + widths[i] / 2, headerY + soldTopH + soldSubH / 2, widths[i] - 8);
       sx += widths[i];
     }
-    rect(x + soldW, 122, widths[10], headerH);
+    rect(x + soldW, headerY, widths[10], headerH);
     ctx.fillStyle = "#20362f";
-    ctx.fillText(labels[10], x + soldW + widths[10] / 2, 122 + headerH / 2, widths[10] - 8);
+    ctx.fillText(labels[10], x + soldW + widths[10] / 2, headerY + headerH / 2, widths[10] - 8);
     return page;
   };
   const drawRow = (page, item, index) => {
     const ostaloWhole = String(Math.round(number(item.ostalo)));
     const values = [index + 1, item.naziv, item.jedinica_mjere, formatQuantity(item.stanje_prethodno), formatQuantity(item.novo), formatQuantity(item.ubaceno), formatQuantity(item.ukupno), formatQuantity(item.kolicina), `${money(item.cijena)} €`, `${money(item.vrijednost)} €`, ostaloWhole];
     let x = 40; page.ctx.font = "16px Arial"; page.ctx.textAlign = "center"; page.ctx.fillStyle = "#25364a";
-    values.forEach((value, column) => { page.rect(x, page.y, widths[column], 31, index % 2 ? "#f5f8f7" : "#fff"); page.ctx.fillStyle = "#25364a"; page.ctx.textAlign = column === 1 ? "left" : "center"; page.ctx.fillText(String(value ?? ""), column === 1 ? x + 10 : x + widths[column] / 2, page.y + 16, widths[column] - 16); x += widths[column]; });
+    values.forEach((value, column) => {
+      page.rect(x, page.y, widths[column], 31, index % 2 ? "#f5f8f7" : "#fff");
+      page.ctx.fillStyle = column === 10
+        ? (Math.round(number(item.ostalo)) < 6 ? "#d32f2f" : "#176b55")
+        : "#25364a";
+      page.ctx.font = column === 10 ? "bold 16px Arial" : "16px Arial";
+      page.ctx.textAlign = column === 1 ? "left" : "center";
+      page.ctx.fillText(String(value ?? ""), column === 1 ? x + 10 : x + widths[column] / 2, page.y + 16, widths[column] - 16);
+      x += widths[column];
+    });
     page.y += 31;
   };
   let page = makePage(1); pages.push(page);
@@ -278,8 +312,13 @@ function downloadPdfFile(title, dateTime, items, report, fileName = title, saved
   for (let id = 1; id < objects.length; id++) { offsets[id] = length; const obj = join([enc.encode(`${id} 0 obj\n`), objects[id], enc.encode("\nendobj\n")]); chunks.push(obj); length += obj.length; }
   const xref = [`xref\n0 ${objects.length}\n`, "0000000000 65535 f \n", ...offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`), `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF`];
   chunks.push(enc.encode(xref.join("")));
-  const url = URL.createObjectURL(new Blob([join(chunks)], { type: "application/pdf" })); const link = document.createElement("a");
-  link.href = url; link.download = `${fileName}_${dateTime}`.replace(/[^a-zA-Z0-9._-]+/g, "_") + ".pdf"; document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const url = URL.createObjectURL(new Blob([join(chunks)], { type: "application/pdf" }));
+  if (pdfWindow) pdfWindow.location.href = url;
+  const link = document.createElement("a");
+  link.href = url; link.download = exactDownloadName
+    ? `${exactDownloadName}.pdf`
+    : `${fileName}_${dateTime}`.replace(/[^a-zA-Z0-9._-]+/g, "_") + ".pdf";
+  document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), openAfterSave ? 60000 : 1000);
 }
 
 export default function Obracun() {
@@ -293,6 +332,12 @@ export default function Obracun() {
   const [history, setHistory] = useState({});
   const [dailyObracunHistory, setDailyObracunHistory] = useState({});
   const [selectedDailyDate, setSelectedDailyDate] = useState("");
+  const [dailySortMode, setDailySortMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem("dailyStockSortMode");
+      return ["order", "bestSelling", "leastStock", "mostStock"].includes(saved) ? saved : "order";
+    } catch { return "order"; }
+  });
   const [usersById, setUsersById] = useState({});
   const [sold, setSold] = useState({});
   const [added, setAdded] = useState({});
@@ -325,7 +370,6 @@ export default function Obracun() {
   const [stockEditError, setStockEditError] = useState("");
   const [stockWorking, setStockWorking] = useState(false);
   const [stockStage, setStockStage] = useState("");
-  const [showDailyHistory, setShowDailyHistory] = useState(true);
   const firstStockInputRef = useRef(null);
   const firstStockEditInputRef = useRef(null);
 
@@ -383,8 +427,6 @@ export default function Obracun() {
       ? onValue(obracunRestoran(), (snapshot) => {
           const val = objectValue(snapshot.val());
           setDailyObracunHistory(val);
-          const keys = Object.keys(val).sort((a, b) => b.localeCompare(a));
-          if (keys.length && !selectedDailyDate) setSelectedDailyDate(keys[0]);
         }, (firebaseError) => console.warn("OBRACUN_LOAD_ERROR", firebaseError))
       : () => {};
 
@@ -407,7 +449,7 @@ export default function Obracun() {
             const price = number(item.price || item.cijena || 0);
             rows.push({ id: itemSnapshot.key, name: String(item.name || itemSnapshot.key), stock: number(item[N.MENU_STANJE]), price });
           });
-          rows.sort((a, b) => /^d+$/.test(a.id) && /^d+$/.test(b.id)
+          rows.sort((a, b) => /^\d+$/.test(a.id) && /^\d+$/.test(b.id)
             ? Number(a.id) - Number(b.id) : a.id.localeCompare(b.id));
           setMenuStockItems(rows);
           setMenuStockInputs((current) => Object.fromEntries(rows.map((item) => [item.id, current[item.id] ?? "0"])));
@@ -425,7 +467,7 @@ export default function Obracun() {
       const todayRef = child(obracunRestoran(), dateIsoKey);
       const todaySnap = await withTimeout(get(todayRef), 6000, "Provjera dnevnog obračuna");
       if (!todaySnap.exists()) {
-        const obracunPath = `${N.ROOT_RESTORAN}/${N.OBRACUN}/${dateIsoKey}`;
+        const obracunPath = `${N.OBRACUN}/${dateIsoKey}`;
         updatesMap[`${obracunPath}/datum`] = dateFormatted;
         updatesMap[`${obracunPath}/vrijeme`] = timeFormatted;
         updatesMap[`${obracunPath}/timestamp`] = Date.now();
@@ -438,7 +480,7 @@ export default function Obracun() {
           allObracunSnap.forEach((childSnap) => {
             const ts = Number(childSnap.child("timestamp").val()) || 0;
             if (ts > 0 && ts < thirtyDaysAgo) {
-              updatesMap[`${N.ROOT_RESTORAN}/${N.OBRACUN}/${childSnap.key}`] = null;
+              updatesMap[`${N.OBRACUN}/${childSnap.key}`] = null;
             }
           });
         }
@@ -561,7 +603,7 @@ export default function Obracun() {
       // Ažuriraj i dnevni obračun za danas tako da odmah zabilježi dodavanje / izmjenu
       try {
         const { dateIsoKey } = currentKeys();
-        const obracunArtikliPath = `${N.ROOT_RESTORAN}/${N.OBRACUN}/${dateIsoKey}/artikli`;
+        const obracunArtikliPath = `${N.OBRACUN}/${dateIsoKey}/artikli`;
         quantities.forEach((item) => {
           const snapshotEntry = stockSnapshots.find((s) => s[0] === item.itemId);
           const currentStock = snapshotEntry ? number(snapshotEntry[1].child(N.MENU_STANJE).val()) : 0;
@@ -595,8 +637,8 @@ export default function Obracun() {
       }
 
       // Atomic release of GlobalLock and clearing lease inside the same update
-      updates[globalLockPath()] = "False";
-      updates[`${N.ROOT_RESTORAN}/${N.TOTAL_PRICE_RESTORAN}/GlobalLockUpdatedAt`] = null;
+      updates[`${N.TOTAL_PRICE_RESTORAN}/${N.GLOBAL_LOCK}`] = "False";
+      updates[`${N.TOTAL_PRICE_RESTORAN}/GlobalLockUpdatedAt`] = null;
 
       setStockStage("Upisivanje stanja…");
       await withTimeout(update(rootRestoran(), updates), 20000, "Upis stanja");
@@ -944,6 +986,15 @@ export default function Obracun() {
       }
     });
   }, [selectedDailyDate, currentDailyRecord, menuStockItems]);
+  const displayedDailyItems = useMemo(() => {
+    if (dailySortMode === "order") return currentDailyItems;
+    const direction = dailySortMode === "leastStock" ? 1 : -1;
+    const field = dailySortMode === "bestSelling" ? "kolicina" : "ostalo";
+    return currentDailyItems
+      .map((item, index) => ({ item, index }))
+      .sort((a, b) => direction * (number(a.item[field]) - number(b.item[field])) || a.index - b.index)
+      .map(({ item }) => item);
+  }, [currentDailyItems, dailySortMode]);
 
   return <main style={pageStyle}>
     <div style={{ maxWidth: 1280, width: "100%", margin: "0 auto" }}>
@@ -992,80 +1043,85 @@ export default function Obracun() {
           </div>
         </div>
 
-        {/* 30-Day History Bar */}
-        <div style={{ marginTop: 14, marginBottom: 14, background: "#f8fafc", padding: "12px 16px", borderRadius: 12, border: "1px solid #cbd5e1" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 14, fontWeight: 800, color: "#1e293b" }}>Istorija obračuna:</span>
-              {dailyObracunDates.length > 0 ? (
+        {/* Pregled obračuna po danima */}
+        <div style={{ marginTop: 14, marginBottom: 14, background: "#f8fafc", padding: "14px 16px", borderRadius: 12, border: "1px solid #cbd5e1" }}>
+          <label htmlFor="daily-accounting-date" style={{ display: "block", marginBottom: 7, fontSize: 14, fontWeight: 800, color: "#1e293b" }}>
+            Pregledaj obračune po danima
+          </label>
+          {dailyObracunDates.length > 0 ? (
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "end" }}>
+              <label style={{ display: "grid", gap: 5, fontSize: 13, fontWeight: 800, color: "#1e293b" }}>
+                Odaberi datum
                 <select
-                  aria-label="Izaberi datum sačuvanih obračuna"
-                  style={{ ...inputStyle, width: "auto", minWidth: 160, padding: "7px 12px", fontSize: 13.5, fontWeight: 700 }}
+                  id="daily-accounting-date"
+                  aria-label="Odaberi dan obračuna"
+                  style={{ ...inputStyle, width: "100%", maxWidth: 320, padding: "9px 12px", fontSize: 14, fontWeight: 700 }}
                   value={selectedDailyDate}
-                  onChange={(e) => {
-                    setSelectedDailyDate(e.target.value);
-                    setShowDailyHistory(true);
-                  }}
+                  onChange={(e) => setSelectedDailyDate(e.target.value)}
                 >
+                  <option value="">Odaberi datum…</option>
                   {dailyObracunDates.map((d) => (
-                    <option key={d} value={d}>
-                      {dailyObracunHistory[d]?.datum || d}
-                    </option>
+                    <option key={d} value={d}>{dailyObracunHistory[d]?.datum || d}</option>
                   ))}
                 </select>
-              ) : (
-                <span style={{ fontSize: 13, color: "#94a3b8" }}>Još nema sačuvanih obračuna.</span>
-              )}
+              </label>
+              <label style={{ display: "grid", gap: 5, fontSize: 13, fontWeight: 800, color: "#1e293b" }}>
+                Sortiraj po
+                <select
+                  aria-label="Sortiraj dnevni obračun po"
+                  style={{ ...inputStyle, minWidth: 210, padding: "9px 12px", fontSize: 14, fontWeight: 700 }}
+                  value={dailySortMode}
+                  onChange={(e) => {
+                    const nextMode = e.target.value;
+                    setDailySortMode(nextMode);
+                    try { localStorage.setItem("dailyStockSortMode", nextMode); } catch { /* storage may be unavailable */ }
+                  }}
+                >
+                  <option value="order">Redoslijedu artikala</option>
+                  <option value="bestSelling">Najprodavaniji</option>
+                  <option value="leastStock">Najmanje na stanju</option>
+                  <option value="mostStock">Najviše na stanju</option>
+                </select>
+              </label>
             </div>
-            {selectedDailyDate && currentDailyRecord && (
-              <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <span style={{ fontSize: 12.5, color: "#64748b" }}>Zabilježeno: <strong>{currentDailyRecord.vrijeme}</strong> ({currentDailyRecord.sacuvao || "Sistem"})</span>
-                <button
-                  type="button"
-                  style={{ ...buttonStyle, padding: "6px 12px", fontSize: 12.5 }}
-                  onClick={() => downloadPdfFile(`Obračun stanja - ${currentDailyRecord.datum}`, `${currentDailyRecord.datum} ${currentDailyRecord.vrijeme || ""}`, currentDailyItems, null, `Obracun_${selectedDailyDate}`, currentDailyRecord.sacuvao || "Sistem")}
-                >
-                  Štampaj dan (PDF)
-                </button>
-                <button
-                  type="button"
-                  style={{ ...buttonStyle, background: showDailyHistory ? "#b91c1c" : "#0284c7", color: "white", borderColor: showDailyHistory ? "#b91c1c" : "#0284c7", padding: "6px 12px", fontSize: 12.5 }}
-                  onClick={() => setShowDailyHistory((prev) => !prev)}
-                >
-                  {showDailyHistory ? "Zatvori tabelu" : "Prikaži tabelu"}
-                </button>
-              </div>
-            )}
-          </div>
+          ) : (
+            <span style={{ fontSize: 13, color: "#94a3b8" }}>Još nema sačuvanih obračuna.</span>
+          )}
+          {selectedDailyDate && currentDailyRecord && (
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
+              <button
+                type="button"
+                style={{ ...buttonStyle, padding: "7px 13px", fontSize: 13 }}
+              onClick={() => downloadPdfFile(`Obračun artikala ${currentDailyRecord.datum}`, `${currentDailyRecord.datum} ${currentDailyRecord.vrijeme || ""}`, displayedDailyItems, null, `Obracun_${selectedDailyDate}`, currentDailyRecord.sacuvao || "Sistem", true, dailyObracunPdfName(currentDailyRecord, selectedDailyDate), true)}
+              >Sačuvaj PDF</button>
+              <button
+                type="button"
+                style={{ ...buttonStyle, background: "#b91c1c", color: "white", borderColor: "#b91c1c", padding: "7px 13px", fontSize: 13 }}
+                onClick={() => setSelectedDailyDate("")}
+              >Zatvori</button>
+              <span style={{ fontSize: 12.5, color: "#64748b" }}>Zabilježeno: <strong>{currentDailyRecord.vrijeme}</strong> ({currentDailyRecord.sacuvao || "Sistem"})</span>
+            </div>
+          )}
         </div>
 
-        {/* Selected Daily History Table View - Identical to Istorija Obracuna table, displayed directly underneath */}
-        {selectedDailyDate && currentDailyRecord && showDailyHistory && (
+        {/* Izabrani dnevni obračun se prikazuje odmah nakon izbora datuma. */}
+        {selectedDailyDate && currentDailyRecord && (
           <div style={{ marginBottom: 20, border: "1px solid #cbd5e1", borderRadius: 12, overflow: "hidden", background: "#f8fafc", padding: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: "#1e293b" }}>Obračun za dan: {currentDailyRecord.datum} ({currentDailyRecord.vrijeme})</h3>
                 <span style={{ fontSize: 12.5, color: "#64748b" }}>Sačuvao: <strong>{currentDailyRecord.sacuvao || "Sistem"}</strong></span>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ fontSize: 12.5, color: "#64748b" }}>Broj stavki: <strong>{currentDailyItems.length}</strong></span>
-                <button
-                  type="button"
-                  style={{ ...buttonStyle, background: "#b91c1c", color: "white", borderColor: "#b91c1c", padding: "4px 10px", fontSize: 12 }}
-                  onClick={() => setShowDailyHistory(false)}
-                >
-                  Zatvori tabelu
-                </button>
-              </div>
+              <span style={{ fontSize: 12.5, color: "#64748b" }}>Broj stavki: <strong>{currentDailyItems.length}</strong></span>
             </div>
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "auto" }}>
                 {tableHeader(false)}
                 <tbody>
-                  {currentDailyItems.map((item, index) => (
+                  {displayedDailyItems.map((item, index) => (
                     <tr key={item.id} style={{ background: index % 2 ? "#f8fafc" : "white" }}>
                       <td style={{ ...cell, textAlign: "center" }}>{index + 1}</td>
-                      <td style={{ ...cell, fontWeight: 600 }}>{item.naziv}</td>
+                      <td style={{ ...cell, fontWeight: 600, overflowWrap: "anywhere", whiteSpace: "normal" }}>{item.naziv}</td>
                       <td style={{ ...cell, textAlign: "center" }}>{item.jedinica_mjere}</td>
                       <td style={{ ...cell, textAlign: "center" }}>{formatQuantity(item.stanje_prethodno)}</td>
                       <td style={{ ...cell, textAlign: "center", fontWeight: 700, color: "#0284c7" }}>{formatQuantity(item.novo)}</td>
@@ -1083,7 +1139,16 @@ export default function Obracun() {
           </div>
         )}
 
-        {/* Red: ŠTAMPAJ PDF (Odmah povise Trenutno stanje artikala) */}
+        <div role="separator" style={{ height: 3, background: "#176b55", margin: "18px 0 14px" }} />
+
+        {/* Trenutno stanje artikala */}
+        <div style={{ marginTop: 12, marginBottom: 8 }}>
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: "#000000" }}>
+            Trenutno stanje artikala
+          </h2>
+        </div>
+
+        {/* Red: SAČUVAJ PDF trenutnog stanja */}
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 14, marginBottom: 12 }}>
           <button
             type="button"
@@ -1092,17 +1157,12 @@ export default function Obracun() {
             onClick={() => downloadBeverageStockPdf(menuStockItems)}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V2h12v7"></path><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-            ŠTAMPAJ PDF
+            SAČUVAJ PDF
           </button>
           <span style={{ fontSize: 13, fontWeight: 700, color: "#334155" }}>Sačuvaj trenutno stanje u pdf</span>
         </div>
 
         {/* Live Table */}
-        <div style={{ marginTop: 8, marginBottom: 8 }}>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: "#000000" }}>
-            Trenutno stanje artikala
-          </h2>
-        </div>
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", minWidth: 0, borderCollapse: "collapse", tableLayout: "fixed" }}>
             <thead>
@@ -1176,11 +1236,11 @@ export default function Obracun() {
           {!stockDialogConfirm ? <>
             <p style={{ margin: "0 0 14px", color: "#64748b", fontSize: 13 }}>Unesite količinu koju dodajete za svaki artikal.</p>
             <div style={{ border: "1px solid #e2e8f0", borderRadius: 12, overflow: "hidden" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
-                <thead><tr><th style={{ ...headerCell, width: "68%" }}>Ime artikla</th><th style={{ ...headerCell, width: "32%" }}>Dodaj</th></tr></thead>
+              <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "auto" }}>
+                <thead><tr><th style={{ ...headerCell, width: "68%" }}>Ime artikla</th><th style={{ ...headerCell, width: "32%", minWidth: 112 }}>Dodaj</th></tr></thead>
                 <tbody>{menuStockItems.map((item, index) => <tr key={item.id} style={{ background: index % 2 ? "#f8fafc" : "white" }}>
                   <td style={{ ...cell, overflowWrap: "anywhere", fontWeight: 600 }}>{item.name}</td>
-                  <td style={cell}><input ref={index === 0 ? firstStockInputRef : undefined} placeholder="Količina" style={{ ...inputStyle, minWidth: 0, padding: "8px 7px" }} inputMode="decimal" value={menuStockInputs[item.id] ?? "0"} disabled={Boolean(stockBusyId || stockWorking)} onFocus={(e) => { if (e.target.value === "0") setMenuStockInputs((c) => ({ ...c, [item.id]: "" })); }} onBlur={(e) => { if (e.target.value === "") setMenuStockInputs((c) => ({ ...c, [item.id]: "0" })); }} onChange={(e) => { setStockDialogError(""); setMenuStockInputs((c) => ({ ...c, [item.id]: e.target.value })); }} /></td>
+                  <td style={{ ...cell, verticalAlign: "middle", minWidth: 112 }}><input ref={index === 0 ? firstStockInputRef : undefined} placeholder="Količina" style={{ ...inputStyle, minWidth: 0, minHeight: 40, padding: "8px 7px" }} inputMode="decimal" value={menuStockInputs[item.id] ?? "0"} disabled={Boolean(stockBusyId || stockWorking)} onFocus={(e) => { if (e.target.value === "0") setMenuStockInputs((c) => ({ ...c, [item.id]: "" })); }} onBlur={(e) => { if (e.target.value === "") setMenuStockInputs((c) => ({ ...c, [item.id]: "0" })); }} onChange={(e) => { setStockDialogError(""); setMenuStockInputs((c) => ({ ...c, [item.id]: e.target.value })); }} /></td>
                 </tr>)}</tbody>
               </table>
             </div>
@@ -1212,12 +1272,12 @@ export default function Obracun() {
           {!stockEditConfirm ? <>
             <p style={{ margin: "0 0 14px", color: "#64748b", fontSize: 13 }}>Unesite novo stanje za artikle koje želite izmijeniti.</p>
             <div style={{ border: "1px solid #e2e8f0", borderRadius: 12, overflow: "hidden" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
-                <thead><tr><th style={{ ...headerCell, width: "50%" }}>Ime artikla</th><th style={{ ...headerCell, width: "24%" }}>Trenutno</th><th style={{ ...headerCell, width: "26%" }}>Novo stanje</th></tr></thead>
+              <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "auto" }}>
+                <thead><tr><th style={{ ...headerCell, width: "46%" }}>Ime artikla</th><th style={{ ...headerCell, width: "18%", minWidth: 72 }}>Trenutno</th><th style={{ ...headerCell, width: "36%", minWidth: 112 }}>Novo stanje</th></tr></thead>
                 <tbody>{menuStockItems.map((item, index) => <tr key={item.id} style={{ background: index % 2 ? "#f8fafc" : "white" }}>
                   <td style={{ ...cell, overflowWrap: "anywhere", fontWeight: 600 }}>{item.name}</td>
                   <td style={{ ...cell, fontWeight: 700, color: Number(item.stock) < 6 ? "#d32f2f" : "#176b55" }}>{formatQuantity(item.stock)}</td>
-                  <td style={cell}><input ref={index === 0 ? firstStockEditInputRef : undefined} placeholder={String(item.stock)} style={{ ...inputStyle, minWidth: 0, padding: "8px 7px" }} inputMode="decimal" value={menuStockEditInputs[item.id] ?? ""} disabled={Boolean(stockBusyId || stockWorking)} onChange={(e) => { setStockEditError(""); setMenuStockEditInputs((c) => ({ ...c, [item.id]: e.target.value })); }} /></td>
+                  <td style={{ ...cell, verticalAlign: "middle", minWidth: 112 }}><input ref={index === 0 ? firstStockEditInputRef : undefined} placeholder={String(item.stock)} style={{ ...inputStyle, minWidth: 0, minHeight: 40, padding: "8px 7px" }} inputMode="decimal" value={menuStockEditInputs[item.id] ?? ""} disabled={Boolean(stockBusyId || stockWorking)} onChange={(e) => { setStockEditError(""); setMenuStockEditInputs((c) => ({ ...c, [item.id]: e.target.value })); }} /></td>
                 </tr>)}</tbody>
               </table>
             </div>

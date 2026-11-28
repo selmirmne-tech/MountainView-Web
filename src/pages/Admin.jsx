@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { child, get, limitToFirst, onValue, orderByKey, query, update } from "firebase/database";
 import { Utensils, Wine } from "lucide-react";
-import { menuRestoran } from "../firebase/refs";
+import { menuRestoran, menuShowFood, menuShowDrinks, ordersRestoran } from "../firebase/refs";
 import * as N from "../firebase/nodes";
 import { sentenceCase } from "./animationText";
 
@@ -79,6 +79,7 @@ export default function Admin() {
   });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [checkingActiveOrders, setCheckingActiveOrders] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [filter, setFilter] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Sve");
@@ -344,16 +345,14 @@ export default function Admin() {
   }, []);
 
   useEffect(() => {
-    const showFoodRef = child(menuRestoran(), N.MENU_SHOW_FOOD);
-    const showDrinksRef = child(menuRestoran(), N.MENU_SHOW_DRINKS);
-    const unsubscribeFood = onValue(showFoodRef, (snapshot) => {
+    const unsubscribeFood = onValue(menuShowFood(), (snapshot) => {
       setShowHrana(typeof snapshot.val() === "boolean" ? snapshot.val() : null);
       setMenuShowSettingsResolved((current) => current.food ? current : { ...current, food: true });
     }, (error) => {
       setMenuShowSettingsResolved((current) => current.food ? current : { ...current, food: true });
       setMessage(`Ne mogu učitati postavku prikaza hrane: ${error.message}`);
     });
-    const unsubscribeDrinks = onValue(showDrinksRef, (snapshot) => {
+    const unsubscribeDrinks = onValue(menuShowDrinks(), (snapshot) => {
       setShowPice(typeof snapshot.val() === "boolean" ? snapshot.val() : null);
       setMenuShowSettingsResolved((current) => current.drinks ? current : { ...current, drinks: true });
     }, (error) => {
@@ -428,6 +427,21 @@ export default function Admin() {
   const setOrderingVisibility = async (type, value) => {
     const isFood = type === "food";
     const previous = isFood ? showHrana : showPice;
+    if (!value) {
+      setCheckingActiveOrders(true);
+      try {
+        const activeOrdersSnapshot = await get(ordersRestoran());
+        if (activeOrdersSnapshot.exists()) {
+          setMessage("Završite ili obrišite aktivne narudžbe prije isključivanja hrane ili pića.");
+          return;
+        }
+      } catch (error) {
+        setMessage(`Ne mogu provjeriti aktivne narudžbe: ${error.message}`);
+        return;
+      } finally {
+        setCheckingActiveOrders(false);
+      }
+    }
     if (isFood) setShowHrana(value); else setShowPice(value);
     const nextDisplay = {
       food: isFood ? value : (showHrana ?? menuAvailability.food),
@@ -735,7 +749,7 @@ export default function Admin() {
           <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
             {[{ type: "food", label: "HRANA", checked: showHrana ?? menuAvailability.food }, { type: "drinks", label: "PIĆE", checked: showPice ?? menuAvailability.drinks }].map(({ type, label, checked }) => (
               <label key={type} style={{ display: "inline-flex", alignItems: "center", gap: 8, padding: "8px 11px", border: "1px solid #cfe0d8", borderRadius: 11, background: "white", color: "#36584b", fontSize: 13, fontWeight: 800, cursor: "pointer" }}>
-                <input type="checkbox" checked={checked} disabled={saving || !menuAvailabilityResolved.food || !menuAvailabilityResolved.drinks || !menuShowSettingsResolved.food || !menuShowSettingsResolved.drinks} onChange={(event) => setOrderingVisibility(type, event.target.checked)} />
+              <input type="checkbox" checked={checked} disabled={saving || checkingActiveOrders || !menuAvailabilityResolved.food || !menuAvailabilityResolved.drinks || !menuShowSettingsResolved.food || !menuShowSettingsResolved.drinks} onChange={(event) => setOrderingVisibility(type, event.target.checked)} />
                 {label}
               </label>
             ))}
