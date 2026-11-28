@@ -1222,55 +1222,6 @@ const getWaitMinutes = (order, nowTs) => {
   }}
 >
    <style>{`@keyframes kitchenOrderSheetIn { from { transform: translateY(28px); opacity: .7; } to { transform: translateY(0); opacity: 1; } }`}</style>
-   <div
-style={{
-    position: "sticky",
-    top: 0,
-    zIndex: 1000,
-    background: "rgba(30,41,59,.92)",
-    backdropFilter: "blur(18px)",
-    color: "#fff",
-    padding: "18px 22px",
-    borderRadius: 22,
-    marginBottom: 20,
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    border: "1px solid rgba(255,255,255,.08)",
-    boxShadow: "0 12px 30px rgba(0,0,0,.12)"
-}}
->
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-          }}
-        >
-          <ChefHat size={18} />
-          <b>{showDeletedOrders
-            ? "Obrisane narudžbe"
-            : !menuDepartmentVisibility.food && !menuDepartmentVisibility.drinks
-              ? "Nema uključenih odjeljenja"
-              : selectedDepartment === "drinks" ? "ŠANK (PIĆE)" : "KUHINJA (HRANA)"}</b>
-        </div>
-
-        <div
-          style={{
-            background:"linear-gradient(135deg,#ffb100,#ff8a00)",
-             
-            borderRadius: 20,
-            fontWeight: "bold",
-            color: "black",
-			padding:"6px 14px",
-fontSize:15,
-boxShadow:"0 8px 20px rgba(255,153,0,.35)"
-          }}
-        >
-          {visibleOrders.length}
-        </div>
-      </div>
-
       {(() => {
         const kitchenCount = orders.map((o) => filterOrderForDepartment(o, "food")).filter(Boolean).length;
         const barCount = orders.map((o) => filterOrderForDepartment(o, "drinks")).filter(Boolean).length;
