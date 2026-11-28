@@ -41,6 +41,27 @@ import * as N from "../firebase/nodes";
 
 import { ChefHat, Trash2, X } from "lucide-react";
 
+const KITCHEN_DEPARTMENT_CACHE_KEY = `kitchen_department_state:${N.ROOT_RESTORAN}`;
+
+const readKitchenDepartmentCache = () => {
+  try {
+    const cached = JSON.parse(localStorage.getItem(KITCHEN_DEPARTMENT_CACHE_KEY) || "null");
+    if (!cached || typeof cached !== "object") return null;
+    return {
+      settings: {
+        food: typeof cached.settings?.food === "boolean" ? cached.settings.food : null,
+        drinks: typeof cached.settings?.drinks === "boolean" ? cached.settings.drinks : null,
+      },
+      availability: {
+        food: typeof cached.availability?.food === "boolean" ? cached.availability.food : true,
+        drinks: typeof cached.availability?.drinks === "boolean" ? cached.availability.drinks : true,
+      },
+    };
+  } catch {
+    return null;
+  }
+};
+
 
 
 
@@ -61,8 +82,9 @@ const [showBottom, setShowBottom] = useState(true);
   const [orders, setOrders] = useState([]);
   const [deletedOrders, setDeletedOrders] = useState([]);
   const [selectedDepartment, setSelectedDepartment] = useState("food");
-  const [menuVisibilitySettings, setMenuVisibilitySettings] = useState({ food: null, drinks: null });
-  const [menuDepartmentAvailability, setMenuDepartmentAvailability] = useState({ food: true, drinks: true });
+  const [menuDepartmentCache] = useState(readKitchenDepartmentCache);
+  const [menuVisibilitySettings, setMenuVisibilitySettings] = useState(() => menuDepartmentCache?.settings ?? { food: null, drinks: null });
+  const [menuDepartmentAvailability, setMenuDepartmentAvailability] = useState(() => menuDepartmentCache?.availability ?? { food: true, drinks: true });
   const menuDepartmentVisibility = {
     food: menuVisibilitySettings.food ?? menuDepartmentAvailability.food,
     drinks: menuVisibilitySettings.drinks ?? menuDepartmentAvailability.drinks,
@@ -140,6 +162,17 @@ const [deletingOrderId, setDeletingOrderId] = useState(null);
       unsubscribeDrinksAvailability();
     };
   }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(KITCHEN_DEPARTMENT_CACHE_KEY, JSON.stringify({
+        settings: menuVisibilitySettings,
+        availability: menuDepartmentAvailability,
+      }));
+    } catch {
+      // Keep the live Firebase settings usable when browser storage is unavailable.
+    }
+  }, [menuVisibilitySettings, menuDepartmentAvailability]);
 
   useEffect(() => {
     if (selectedDepartment === "food" && !menuDepartmentVisibility.food) {
