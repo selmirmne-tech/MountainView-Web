@@ -102,7 +102,7 @@ const cleanItems = (value) => Object.entries(objectValue(value)).map(([id, item]
   datum_unosa: String(item?.datum_unosa ?? ""),
 }));
 
-function downloadBeverageStockPdf(items, title = "Trenutno stanje artikala", customDateTime = null, fileName = "Trenutno_Stanje") {
+function downloadBeverageStockPdf(items, title = "Trenutno stanje artikala", customDateTime = null) {
   const pdfWindow = window.open("about:blank", "_blank");
   const rows = items.map((item, idx) => ({
     id: item.id || String(idx + 1),
@@ -189,8 +189,7 @@ function downloadBeverageStockPdf(items, title = "Trenutno stanje artikala", cus
   chunks.push(enc.encode(xref.join("")));
   const url = URL.createObjectURL(new Blob([join(chunks)], { type: "application/pdf" }));
   if (pdfWindow) pdfWindow.location.href = url;
-  const link = document.createElement("a");
-  link.href = url; link.download = `${fileName}_${dateStr}_${timeStr.replace(/:/g, ".")}.pdf`; document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 10 * 60 * 1000);
 }
 
 function downloadPdfFile(title, dateTime, items, report, fileName = title, savedByName = "", openAfterSave = false, exactDownloadName = "", showExportMetadata = false) {
@@ -314,11 +313,14 @@ function downloadPdfFile(title, dateTime, items, report, fileName = title, saved
   chunks.push(enc.encode(xref.join("")));
   const url = URL.createObjectURL(new Blob([join(chunks)], { type: "application/pdf" }));
   if (pdfWindow) pdfWindow.location.href = url;
-  const link = document.createElement("a");
-  link.href = url; link.download = exactDownloadName
-    ? `${exactDownloadName}.pdf`
-    : `${fileName}_${dateTime}`.replace(/[^a-zA-Z0-9._-]+/g, "_") + ".pdf";
-  document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), openAfterSave ? 60000 : 1000);
+  if (!openAfterSave) {
+    const link = document.createElement("a");
+    link.href = url; link.download = exactDownloadName
+      ? `${exactDownloadName}.pdf`
+      : `${fileName}_${dateTime}`.replace(/[^a-zA-Z0-9._-]+/g, "_") + ".pdf";
+    document.body.appendChild(link); link.click(); link.remove();
+  }
+  window.setTimeout(() => URL.revokeObjectURL(url), openAfterSave ? 10 * 60 * 1000 : 1000);
 }
 
 export default function Obracun() {
@@ -1093,7 +1095,7 @@ export default function Obracun() {
                 type="button"
                 style={{ ...buttonStyle, padding: "7px 13px", fontSize: 13 }}
               onClick={() => downloadPdfFile(`Obračun artikala ${currentDailyRecord.datum}`, `${currentDailyRecord.datum} ${currentDailyRecord.vrijeme || ""}`, displayedDailyItems, null, `Obracun_${selectedDailyDate}`, currentDailyRecord.sacuvao || "Sistem", true, dailyObracunPdfName(currentDailyRecord, selectedDailyDate), true)}
-              >Sačuvaj PDF</button>
+              >Otvori PDF</button>
               <button
                 type="button"
                 style={{ ...buttonStyle, background: "#b91c1c", color: "white", borderColor: "#b91c1c", padding: "7px 13px", fontSize: 13 }}
@@ -1148,7 +1150,7 @@ export default function Obracun() {
           </h2>
         </div>
 
-        {/* Red: SAČUVAJ PDF trenutnog stanja */}
+        {/* Otvori PDF trenutnog stanja */}
         <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 14, marginBottom: 12 }}>
           <button
             type="button"
@@ -1156,10 +1158,10 @@ export default function Obracun() {
             disabled={!menuStockItems.length}
             onClick={() => downloadBeverageStockPdf(menuStockItems)}
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V2h12v7"></path><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-            SAČUVAJ PDF
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 3h7v7"></path><path d="M10 14 21 3"></path><path d="M19 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6"></path></svg>
+            Otvori PDF
           </button>
-          <span style={{ fontSize: 13, fontWeight: 700, color: "#334155" }}>Sačuvaj trenutno stanje u pdf</span>
+          <span style={{ fontSize: 13, fontWeight: 700, color: "#334155" }}>Otvori trenutno stanje kao PDF</span>
         </div>
 
         {/* Live Table */}
