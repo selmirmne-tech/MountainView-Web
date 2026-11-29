@@ -1,10 +1,11 @@
-import { useCallback, useState } from "react";
+
 import {
   browserLocalPersistence,
   createUserWithEmailAndPassword,
   setPersistence,
   signInWithEmailAndPassword,
 } from "firebase/auth";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { child, get, set, update } from "firebase/database";
 import { getToken } from "firebase/messaging";
 import { useNavigate } from "react-router-dom";
@@ -120,6 +121,19 @@ export default function Login() {
     },
     [email, password, navigate, requestNotificationPermission, saveFCMToken]
   );
+  //AUTOLOGIN, FALSE STAVI ZA NORMALNI LOGIN UMJESTO //AUTO_TEST_LOGIN = true
+  const AUTO_TEST_LOGIN = true; // false = normalna prijava
+const autoLoginStarted = useRef(false);
+
+useEffect(() => {
+  if (!AUTO_TEST_LOGIN || autoLoginStarted.current || auth.currentUser) return;
+
+  autoLoginStarted.current = true;
+  void login("test@vasrestoran.com", "123456");
+}, [login]);
+  
+  
+  
 
   const register = async () => {
     try {
