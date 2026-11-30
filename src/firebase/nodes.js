@@ -1,4 +1,4 @@
-export const ROOT_RESTORAN = "Restoran";
+export const ROOT_RESTORAN = "PARK";
 export const ORDERS_RESTORAN = "OrdersRestoran";
 export const ORDER_PREPARATION_FOOD = "priprema";
 export const ORDER_PREPARATION_DRINKS = "priprema1";
