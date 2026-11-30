@@ -8,7 +8,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { child, get, set, update } from "firebase/database";
 import { getToken } from "firebase/messaging";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import { auth, getMessagingSafe } from "../firebase/config";
 import { usersRestoran } from "../firebase/refs";
@@ -19,6 +19,7 @@ export default function Login() {
   const [ime, setIme] = useState("");
   const [broj, setBroj] = useState("");
   const [titula, setTitula] = useState("Titula");
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [mode, setMode] = useState("login");
 
   const navigate = useNavigate();
@@ -105,6 +106,8 @@ export default function Login() {
         }
 
         const fullUser = { ...snapshot.val(), uid };
+        // Lozinka ostaje u Firebase Authenticationu; ne kopiramo je u sesiju browsera.
+        delete fullUser.password;
         localStorage.setItem("user", JSON.stringify(fullUser));
         window.dispatchEvent(new Event("user-login"));
         navigate("/dashboard", { replace: true });
@@ -138,8 +141,19 @@ useEffect(() => {
   const register = async () => {
     try {
       const normalizedEmail = email.trim();
-      if (!ime.trim() || !normalizedEmail || !password || !broj.trim()) {
+      const normalizedPassword = password.trim();
+      if (!ime.trim() || !normalizedEmail || !normalizedPassword || !broj.trim()) {
         alert("Popuni sva polja");
+        return;
+      }
+
+      if (normalizedPassword.length < 6) {
+        alert("Lozinka mora imati najmanje 6 znakova");
+        return;
+      }
+
+      if (!termsAccepted) {
+        alert("Molimo prihvatite Uslove korištenja i Politiku privatnosti.");
         return;
       }
 
@@ -153,22 +167,24 @@ useEffect(() => {
       const userCred = await createUserWithEmailAndPassword(
         auth,
         normalizedEmail,
-        password
+        normalizedPassword
       );
       const uid = userCred.user.uid;
 
-      // Lozinka se čuva u Firebase Authenticationu, ne u Realtime Database.
+      // Usklađena polja profila sa Android User modelom; UID je ključ čvora.
       const newUser = {
-        uid,
         ime: ime.trim(),
         email: normalizedEmail,
+        password: normalizedPassword,
         broj: broj.trim(),
         titula,
-        fcmToken: "",
+        fcmToken: null,
       };
 
       await set(child(usersRestoran(), uid), newUser);
-      localStorage.setItem("user", JSON.stringify(newUser));
+      const sessionUser = { ...newUser, uid };
+      delete sessionUser.password;
+      localStorage.setItem("user", JSON.stringify(sessionUser));
       window.dispatchEvent(new Event("user-login"));
       navigate("/dashboard", { replace: true });
     } catch (error) {
@@ -284,6 +300,27 @@ useEffect(() => {
               <option value="Kuhinja">Kuhinja</option>
               <option value="Sank">Šank</option>
             </select>
+
+            <div className="flex items-start gap-3 text-sm text-neutral-300">
+              <input
+                id="register-terms"
+                type="checkbox"
+                checked={termsAccepted}
+                onChange={(event) => setTermsAccepted(event.target.checked)}
+                className="mt-1 h-4 w-4 shrink-0 accent-green-500"
+              />
+              <label htmlFor="register-terms">
+                Slažem se sa{" "}
+                <Link to="/uslovi" target="_blank" className="text-green-400 underline">
+                  Uslovima korištenja
+                </Link>
+                {" "}i{" "}
+                <Link to="/politika" target="_blank" className="text-green-400 underline">
+                  Politikom privatnosti
+                </Link>
+                .
+              </label>
+            </div>
 
             <button
               type="button"

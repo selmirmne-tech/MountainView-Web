@@ -1,5 +1,6 @@
 .qr-menu-page {
   min-height: 100vh;
+  min-height: 100svh;
   box-sizing: border-box;
   padding: 30px 16px 48px;
   background: #f3f6f5;
@@ -185,19 +186,81 @@
 
 @media (max-width: 480px) {
   .qr-menu-page {
-    padding: 20px 12px 32px;
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 10px 12px;
+  }
+
+  .qr-menu-shell {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
   }
 
   .qr-menu-heading {
-    margin-bottom: 14px;
+    margin-bottom: 8px;
+  }
+
+  .qr-menu-kicker {
+    margin-bottom: 4px;
+    font-size: 10px;
+  }
+
+  .qr-menu-heading h1 {
+    font-size: clamp(25px, 7vw, 34px);
+    overflow-wrap: anywhere;
+  }
+
+  .qr-menu-heading p {
+    margin-top: 5px;
+    font-size: 12px;
   }
 
   .qr-menu-card {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
     padding: 14px;
-    border-radius: 18px;
+    border-radius: 16px;
   }
 
   .qr-image-button {
-    width: min(100%, 280px);
+    width: min(100%, max(180px, 34svh), 250px);
+    box-sizing: border-box;
+    padding: 8px;
+    border-radius: 14px;
+  }
+
+  .qr-help {
+    margin-top: 7px;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .qr-link-button {
+    min-height: 46px;
+    margin-top: 13px;
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+
+  .qr-link-help {
+    margin-top: 5px;
+  }
+
+  .qr-actions {
+    margin-top: auto;
+    padding-top: 16px;
+  }
+
+  .qr-action-button {
+    min-height: 46px;
+    padding: 9px 12px;
+    font-size: 13px;
+  }
+
+  .qr-action-button.secondary {
+    margin-top: 11px;
   }
 }
