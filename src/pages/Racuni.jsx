@@ -10,6 +10,8 @@ useEffect(() => {
 
   const [orders, setOrders] = useState([]);
   const [totalPazar, setTotalPazar] = useState(0);
+  const [firstShiftTotal, setFirstShiftTotal] = useState(0);
+  const [secondShiftTotal, setSecondShiftTotal] = useState(0);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -80,13 +82,17 @@ useEffect(() => {
       if (!snapshot.exists()) {
         setOrders([]);
         setTotalPazar(0);
+        setFirstShiftTotal(0);
+        setSecondShiftTotal(0);
         return;
       }
 
       const data = snapshot.val();
 
       let list = [];
-      let sum = 0;
+      let totalSum = 0;
+      let firstShiftSum = 0;
+      let secondShiftSum = 0;
 
       Object.keys(data).forEach(orderId => {
         const order = data[orderId];
@@ -96,10 +102,14 @@ useEffect(() => {
           ...order
         });
 
-        // Exclude stornated orders from total pazar
+        // Stornirani računi se ne uračunavaju u smjenske zarade.
         if (!order.obrisano) {
           const price = parseFloat(order.totalPrice || 0);
-          sum += isNaN(price) ? 0 : price;
+          if (!isNaN(price)) {
+            totalSum += price;
+            if (String(order.smjena).toUpperCase() === "I") firstShiftSum += price;
+            else if (String(order.smjena).toUpperCase() === "II") secondShiftSum += price;
+          }
         }
       });
 
@@ -108,7 +118,9 @@ useEffect(() => {
       );
 
       setOrders(list);
-      setTotalPazar(sum);
+      setTotalPazar(totalSum);
+      setFirstShiftTotal(firstShiftSum);
+      setSecondShiftTotal(secondShiftSum);
     });
 
     return () => {
@@ -253,15 +265,24 @@ if (loading) {
         boxShadow: "0 4px 12px rgba(0,0,0,0.15)"
       }}>
         <div style={{ fontSize: 12, opacity: 0.8, letterSpacing: ".12em", fontWeight: 800 }}>
-          UKUPAN PAZAR
+          PAZAR
         </div>
-
-        <div style={{
-          fontSize: "clamp(28px, 5vw, 38px)",
-          fontWeight: "bold",
-          marginTop: 5
-        }}>
+        <div style={{ fontSize: "clamp(28px, 5vw, 38px)", fontWeight: "bold", marginTop: 5 }}>
           {totalPazar.toFixed(2)} €
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 12 }}>
+          <div style={{ borderTop: "1px solid rgba(255,255,255,.25)", paddingTop: 8 }}>
+            <div style={{ fontSize: 11, opacity: 0.82, fontWeight: 800 }}>I-smjena</div>
+            <div style={{ fontSize: "clamp(16px, 3.5vw, 21px)", fontWeight: 750, marginTop: 3 }}>
+              {firstShiftTotal.toFixed(2)} €
+            </div>
+          </div>
+          <div style={{ borderTop: "1px solid rgba(255,255,255,.25)", paddingTop: 8 }}>
+            <div style={{ fontSize: 11, opacity: 0.82, fontWeight: 800 }}>II-smjena</div>
+            <div style={{ fontSize: "clamp(16px, 3.5vw, 21px)", fontWeight: 750, marginTop: 3 }}>
+              {secondShiftTotal.toFixed(2)} €
+            </div>
+          </div>
         </div>
       </div>
 
@@ -303,8 +324,17 @@ if (loading) {
                 STORNIRAN
               </div>
             )}
-            <div style={{ fontWeight: "bold" }}>
-              {order.orderPersonName}
+            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, marginBottom: 6 }}>
+              <div style={{ minWidth: 0, fontWeight: "bold", overflowWrap: "anywhere" }}>
+                {order.orderPersonName}
+              </div>
+              <span style={{ flex: "0 0 auto", padding: "4px 9px", borderRadius: 999, background: "#e3eee9", color: "#36584b", fontSize: 11, fontWeight: 800, whiteSpace: "nowrap" }}>
+                {String(order.smjena).toUpperCase() === "I"
+                  ? "I-smjena"
+                  : String(order.smjena).toUpperCase() === "II"
+                    ? "II-smjena"
+                    : "Smjena nije zabilježena"}
+              </span>
             </div>
 			
 			

@@ -1,4 +1,9 @@
-export const ROOT_RESTORAN = "ELAN";
+
+//TRUE POSTAVI ZA LOGIN U ZAVISNOSTI ZELIS LI AUTOMATSKI
+//ROOT_RESTORAN PROMENI
+//DATUM APK I TO JE TO
+
+export const ROOT_RESTORAN = "Restoran";
 export const ORDERS_RESTORAN = "OrdersRestoran";
 export const ORDER_PREPARATION_FOOD = "priprema";
 export const ORDER_PREPARATION_DRINKS = "priprema1";

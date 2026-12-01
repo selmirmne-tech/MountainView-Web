@@ -1000,6 +1000,7 @@ const getWaitMinutes = (order, nowTs) => {
         orderPersonName: finalOrder.orderPersonName || "", name: finalOrder.name || "",
         orderCompletedBy: currentUser?.ime || currentUser?.name || "Web Kuhinja",
         description: finalOrder.description || "", totalPrice: finalOrder.totalPrice,
+        smjena: firstShift ? "I" : "II",
         status: `Complete ${timestamp}`, notificationSatus: "true",
         VrijemeNarucivanja: finalOrder.time || "",
         itemTypes: Array.isArray(finalOrder.itemTypes) ? finalOrder.itemTypes : [],

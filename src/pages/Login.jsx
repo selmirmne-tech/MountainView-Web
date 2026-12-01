@@ -125,7 +125,7 @@ export default function Login() {
     [email, password, navigate, requestNotificationPermission, saveFCMToken]
   );
   //AUTOLOGIN, FALSE STAVI ZA NORMALNI LOGIN UMJESTO //AUTO_TEST_LOGIN = true
-  const AUTO_TEST_LOGIN = false; // false = normalna prijava
+  const AUTO_TEST_LOGIN = true; // false = normalna prijava
 const autoLoginStarted = useRef(false);
 
 useEffect(() => {
